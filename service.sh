@@ -18,7 +18,8 @@ ensure_dirs
         sleep 2
         i=$((i + 1))
     done
-    ensure_shizuku
+    # 开了"开机自启"才去装内置 Shizuku；没开就尊重用户
+    [ "$(get_flag boot_start 1)" = "1" ] && ensure_shizuku
     apply_all
 ) >/dev/null 2>&1 &
 

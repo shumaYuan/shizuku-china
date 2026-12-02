@@ -29,7 +29,6 @@ log "守护进程启动 pid=$$"
 n=0
 
 while :; do
-    ensure_shizuku >/dev/null 2>&1
     apply_all
     keep_shizuku_alive >/dev/null 2>&1
     n=$((n + 1))

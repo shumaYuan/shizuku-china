@@ -6,7 +6,7 @@
 window.SHIZUKU_COMPAT = {
 
   /* 源代码仓库地址 */
-  repo: 'https://github.com/gaoshigayg/shizuku-china',
+  repo: 'https://github.com/shumaYuan/shizuku-china',
 
   /* 赞赏码：图片在 webroot/donate/ 下，文件名对上就会显示 */
   donate: [
