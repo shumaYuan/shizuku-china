@@ -353,6 +353,7 @@ restart_shizuku() {
         sleep 1
     fi
 
+    log "启动 Shizuku：$starter --apk=$apk"
     if [ -x "$starter" ]; then
         ( "$starter" --apk="$apk" >/dev/null 2>&1 & )
     else
@@ -360,6 +361,18 @@ restart_shizuku() {
     fi
 
     sleep 2
+
+    # 模块脚本的 SELinux 域偶尔会被挡住，退一步走 KernelSU 的 su
+    if ! shizuku_running; then
+        log "直接启动未生效，尝试经 su 启动"
+        if command -v timeout >/dev/null 2>&1; then
+            ( timeout 10 /system/bin/su -c "$starter --apk=$apk" >/dev/null 2>&1 & )
+        else
+            ( /system/bin/su -c "$starter --apk=$apk" >/dev/null 2>&1 & )
+        fi
+        sleep 3
+    fi
+
     if shizuku_running; then
         set_flag pending_sync 0
         echo "Shizuku 已重启"
