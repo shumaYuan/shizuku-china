@@ -23,7 +23,7 @@ case "$cmd" in
         key=$1
         val=$2
         case "$key" in
-            enabled|auto_new|restart_app|auto_sync|interval)
+            enabled|auto_new|restart_app|auto_sync|interval|boot_start|keep_alive)
                 if [ "$key" = "interval" ]; then
                     case "$val" in
                         ''|*[!0-9]*) echo "bad"; exit 2 ;;
@@ -116,6 +116,15 @@ case "$cmd" in
         rm -rf "$ICON_DIR"
         mkdir -p "$ICON_DIR"
         build_state
+        ;;
+
+    # 轻量开关状态（不进 dex，用于新增的内置 Shizuku 开关）
+    flags)
+        ensure_dirs
+        apk=0; [ -f "$SHIZUKU_APK_FILE" ] && apk=1
+        inst=0; shizuku_installed && inst=1
+        printf '{"bootStart":%s,"keepAlive":%s,"apk":%s,"installed":%s,"bundled":"%s"}' \
+            "$(get_flag boot_start 1)" "$(get_flag keep_alive 1)" "$apk" "$inst" "$SHIZUKU_BUNDLED_VER"
         ;;
 
     # 重启 Shizuku 服务，让授权立刻同步

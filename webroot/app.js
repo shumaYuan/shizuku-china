@@ -201,22 +201,30 @@
     var sub = $('#stServiceSub');
     var ava = $('#avaService');
 
+    var bundled = (S.flags && S.flags.bundled) || '';
+    var hasApk = S.flags ? !!S.flags.apk : true;
+
     if (!sz.installed) {
-      title.textContent = '未检测到 Shizuku';
-      sub.textContent = '安装并启动 Shizuku 后即可使用';
+      title.textContent = hasApk ? '正在准备内置 Shizuku' : '内置 Shizuku 缺失';
+      sub.textContent = hasApk
+        ? '模块会自己装好并启动，不用你手动装'
+        : 'APK 没随模块装上，请重装模块包';
       ava.textContent = '!';
       ava.className = 'ava warn';
     } else if (sz.running) {
       title.textContent = 'Shizuku 正在运行';
-      sub.textContent = '版本 ' + (sz.version || '—') + ' · 已授权 ' + granted + ' 个应用';
+      sub.textContent = '内置 ' + (bundled || sz.version || '—') + ' · 已授权 ' + granted + ' 个应用';
       ava.textContent = '✓';
       ava.className = 'ava ok';
     } else {
       title.textContent = 'Shizuku 未运行';
-      sub.textContent = '版本 ' + (sz.version || '—') + ' · 授权已保存，等它启动后生效';
+      sub.textContent = '授权已保存 · 守护会自动拉起，也可点下面按钮';
       ava.textContent = '!';
       ava.className = 'ava warn';
     }
+
+    var btnRestart = $('#btnRestart');
+    if (btnRestart) btnRestart.textContent = sz.running ? '重启 Shizuku' : '启动 Shizuku';
 
     $('#stGranted').textContent = '已授权 ' + granted + ' / ' + apps.length + ' 个应用';
     $('#stGrantedSub').textContent = apps.length
@@ -248,9 +256,9 @@
     var text = '';
 
     if (!sz.installed) {
-      text = '没有检测到 Shizuku。装上 Shizuku 之后，这里勾选的应用会被自动授权。';
+      text = '模块正在安装自带的 Shizuku，稍等一会儿点 ↻ 刷新即可。';
     } else if (!sz.running) {
-      text = 'Shizuku 服务当前未运行。授权会保留，但应用要等 Shizuku 启动后才能正常使用。';
+      text = 'Shizuku 服务没在跑，应用暂时用不了。守护会自动拉起它，也可以点下面「启动 Shizuku」。';
     } else if (d.mode !== 'dex') {
       text = '应用信息引擎未就绪，暂时只能显示包名。授权功能不受影响。';
     }
@@ -435,6 +443,50 @@
         toast('设置失败：' + (err.message || err));
       });
     });
+  }
+
+  function bindBootSwitches() {
+    var boot = $('#swBoot');
+    if (boot) boot.addEventListener('change', function (e) {
+      var on = e.target.checked;
+      if (!S.flags) { e.target.checked = !on; toast('状态还没读出来，先点刷新'); return; }
+      S.flags.bootStart = on ? 1 : 0;
+      sh('set boot_start ' + (on ? 1 : 0)).then(function (r) {
+        if (r.errno !== 0) throw new Error(r.stderr || '设置失败');
+        toast(on ? '开机会自动启动 Shizuku' : '开机不再自动启动');
+      }).catch(function (err) {
+        e.target.checked = !on;
+        S.flags.bootStart = on ? 0 : 1;
+        toast('设置失败：' + (err.message || err));
+      });
+    });
+
+    var keep = $('#swKeep');
+    if (keep) keep.addEventListener('change', function (e) {
+      var on = e.target.checked;
+      if (!S.flags) { e.target.checked = !on; toast('状态还没读出来，先点刷新'); return; }
+      S.flags.keepAlive = on ? 1 : 0;
+      sh('set keep_alive ' + (on ? 1 : 0)).then(function (r) {
+        if (r.errno !== 0) throw new Error(r.stderr || '设置失败');
+        toast(on ? 'Shizuku 被关掉会自动拉回' : '已关闭常驻保活');
+      }).catch(function (err) {
+        e.target.checked = !on;
+        S.flags.keepAlive = on ? 0 : 1;
+        toast('设置失败：' + (err.message || err));
+      });
+    });
+  }
+
+  /* 读取内置 Shizuku 的两个开关（不走 dex，轻量） */
+  function loadFlags() {
+    return sh('flags').then(function (r) {
+      var f = parseJson(r.stdout);
+      if (!f) return;
+      S.flags = f;
+      if ($('#swBoot')) $('#swBoot').checked = f.bootStart === 1 || f.bootStart === '1';
+      if ($('#swKeep')) $('#swKeep').checked = f.keepAlive === 1 || f.keepAlive === '1';
+      if (S.data) renderStatus();
+    }).catch(function () { /* 忽略 */ });
   }
 
   function bindList() {
@@ -672,6 +724,8 @@
     }
 
     bindSwitches();
+    bindBootSwitches();
+    loadFlags();
     bindList();
     bindTools();
     load(false);

@@ -1,4 +1,6 @@
 build/
 *.zip
-*.apk
 .DS_Store
+
+# 内置的官方 Shizuku 必须入库
+!shizuku/shizuku.apk

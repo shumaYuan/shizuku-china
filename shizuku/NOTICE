@@ -1,0 +1,9 @@
+本模块内置 Shizuku v13.6.0 官方安装包（原样未修改）。
+
+Shizuku 项目：https://github.com/RikkaApps/Shizuku
+作者：RikkaW（Rikka Apps）
+许可证：Apache License 2.0（全文见同目录 LICENSE）
+
+模块只在首次开机时把这个 APK 安装进系统并以其自带启动器
+（libshizuku.so --apk=...）以 root 身份启动服务，
+不修改 Shizuku 的任何代码与签名。

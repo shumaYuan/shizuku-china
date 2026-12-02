@@ -1,10 +1,11 @@
 # shizuku兼容
 
 > KernelSU 模块 · 作者：爱慕杰
-> 简介：可选择需要 Shizuku 授权的应用进行授权
+> 简介：模块自带 Shizuku，装上就能用，不需要你自己安装或打开 Shizuku
 
 一个**真的会给应用发 Shizuku 权限**的模块，不是空壳子。
-装上之后开机自动授权、默认同意，WebUI 里逐个应用开关，列表里带应用名、包名和图标。
+模块内置官方 Shizuku（v13.6.0，Apache-2.0），首次开机自动安装、以 root 自动启动、被杀自动拉回；
+权限在 Shizuku 启动前就写好，所以永远不会弹授权框。WebUI 里逐个应用开关，列表带应用名、包名和图标。
 
 ---
 
@@ -20,15 +21,28 @@ moe.shizuku.manager.permission.API_V23
 所以它可以被 `pm grant` / `pm revoke`。Shizuku 自己在授权页面点"允许"时，内部执行的就是
 `grantRuntimePermission(packageName, API_V23, userId)`；点"拒绝"就是 `revokeRuntimePermission`。
 
-模块做的事就是把它自动化：
+模块做的事就是把这**两层**都自动化：
+
+**第一层：让 Shizuku 服务真的跑起来（v2.0.0 新增）**
+
+- 模块包里直接带了官方 Shizuku 安装包（`shizuku/shizuku.apk`，原样未修改）。
+- 首次开机如果系统里没有 Shizuku，模块用 `pm install` 自己装上（APK 先复制到
+  `/data/local/tmp` 再装，绕开 `/data/adb` 只有 root 可读的限制）。
+- 装好后用 Shizuku 自己的启动器 `libshizuku.so --apk=<base.apk>` 以 **root** 身份启动服务，
+  不需要你打开 Shizuku 的界面。
+- 常驻守护每 60 秒看一眼：服务被关掉、被系统杀掉、被清理软件干掉，都会自动拉回来。
+- 所以：**你不需要装 Shizuku，也不需要开着 Shizuku**，装完模块重启就能用。
+
+**第二层：把权限提前发给应用**
 
 1. **找出需要授权的应用**：扫描所有已安装应用，只挑出在清单里声明了 `API_V23` 的那些
    （只有真正对接了 Shizuku 的应用才会声明它，所以不会误伤普通应用）。
 2. **授权**：以 KernelSU 的 root 身份执行
    `pm grant --user 0 <包名> moe.shizuku.manager.permission.API_V23`。
-3. **开机时机**：在 `late_start service` 阶段（远早于 Shizuku 的开机自启）就把权限写好，
-   Shizuku 启动时会从运行时权限里读到"已授权"，所以**不会弹授权框**。
-4. **保持**：常驻守护每 60 秒校验一次，应对新装应用、系统自动回收权限、Shizuku 重装等情况。
+3. **开机时机**：在 `late_start service` 阶段就把权限写好，然后才启动 Shizuku；
+   Shizuku 启动时从运行时权限里读到"已授权"，所以**不会弹授权框**。
+4. **保持**：常驻守护每 60 秒校验一次，应对新装应用、系统自动回收权限、Shizuku 被卸载等情况
+   （Shizuku 被卸载会重新装回内置版本）。
 
 ### 为什么改完要"重启 Shizuku"
 
@@ -40,7 +54,8 @@ Shizuku 只在**启动时**读取一次权限状态并缓存在内存里（源�
 
 ## 二、安装
 
-- **KernelSU**：管理器 → 模块 → 从本地安装 → 选择 `shizuku-compat-v1.1.0.zip` → 重启手机。
+- **KernelSU**：管理器 → 模块 → 从本地安装 → 选择 `shizuku-compat-v2.0.0.zip` → 重启手机。
+- **不需要另外安装 Shizuku**：模块自带，第一次开机会自动装好并启动。
 - **Magisk 20.4+**：同样可以直接刷入（自带 `update-binary`）。
 - 安装只需要 KernelSU 的 root 权限，模块脚本全部以 root 执行，**用临时 root 会话也可以**。
 
@@ -58,6 +73,8 @@ Shizuku 只在**启动时**读取一次权限状态并缓存在内存里（源�
 | 新应用默认同意 | 没单独设置过的应用，自动加入名单并授权（"默认同意"） |
 | 授权后重启目标应用 | 让目标应用重新连 Shizuku，权限马上生效 |
 | 改动后自动重启 Shizuku | 改完等 1.6 秒自动重启 Shizuku 同步（关掉则显示黄色提示条手动重启） |
+| 开机自动启动 Shizuku | 重启后自动装好并以 root 拉起 Shizuku，不用手动开 |
+| 常驻保活 | Shizuku 被关掉 / 被系统杀掉，下一轮（≤60 秒）自动拉回来 |
 
 - 列表里每一行是：图标 + 应用名 + 包名 + 授权状态 + 开关。
 - 标题栏右上角两个图标：刷新列表（↻）和运行日志（≡）。
@@ -113,8 +130,12 @@ shizuku-compat/
 ├── boot-completed.sh              开机完成：补一次 + 拉起守护
 ├── uninstall.sh                   卸载：停守护、清数据
 ├── action.sh                      模块"执行"按钮
+├── shizuku/
+│   ├── shizuku.apk                官方 Shizuku v13.6.0（原样，Apache-2.0）
+│   ├── LICENSE                    Apache License 2.0 全文
+│   └── NOTICE                     来源与署名说明
 ├── bin/
-│   ├── lib.sh                     公共函数（探测、授权、重启 Shizuku）
+│   ├── lib.sh                     公共函数（探测、授权、安装/启动/保活 Shizuku）
 │   ├── webui.sh                   WebUI 后端入口
 │   ├── daemon.sh                  常驻守护
 │   └── probe.jar                  dex：应用名 / 图标 / 授权状态探测
@@ -146,13 +167,20 @@ sh tools/build-dex.sh /path/to/r8.jar /path/to/android.jar
 A：只显示在清单里声明了 `moe.shizuku.manager.permission.API_V23` 的应用。没有对接 Shizuku 的
 应用不会出现在这里，给它授权也没有意义。
 
+**Q：我根本没装 Shizuku，能用吗？**
+A：能。模块自带官方 Shizuku，第一次开机会自动装好并启动，你不需要去装、也不需要打开它。
+
+**Q：我把 Shizuku 关掉 / 强停了，会怎样？**
+A：守护进程 60 秒内会自动把它拉回来（"常驻保活"开着的话）。就算你把 Shizuku 卸载了，
+模块下一轮也会把内置的那份重新装上。
+
 **Q：授权了，应用还是提示"未授权"？**
-A：两种可能：① Shizuku 服务没在跑；② Shizuku 是在授权之前启动的，内存里还是旧状态。
-点一下"重启 Shizuku"（或打开"改动后自动重启 Shizuku"）即可。
+A：两种可能：① Shizuku 服务没在跑（点一下"启动/重启 Shizuku"）；② Shizuku 是在授权之前
+启动的，内存里还是旧状态。点一下"重启 Shizuku"（或打开"改动后自动重启 Shizuku"）即可。
 
 **Q：状态显示"已授权"但应用用不了？**
-A：检查 Shizuku 本身是否在运行、应用是否真的支持 Shizuku。模块只负责"发权限"，
-不负责替 Shizuku 跑服务。
+A：先看 Shizuku 是否在运行（状态卡第一张）。模块会把服务拉起来，但如果应用本身不支持
+Shizuku，发权限也没有意义。
 
 **Q：点"重启 Shizuku"提示是 adb 方式启动的？**
 A：如果你平时是用 adb / 无线调试启动 Shizuku（服务以 shell 身份运行），模块不会用 root
@@ -173,6 +201,15 @@ A：`/data/adb/shizuku_compat/module.log`，WebUI 右上角 ≡ 也能直接看�
 ---
 
 ## 六、更新日志
+
+**v2.0.0**
+
+- **模块自带 Shizuku**：内置官方 v13.6.0（Apache-2.0，原样未修改），首次开机自动安装。
+- 开机自动以 root 启动 Shizuku，不需要用户安装或打开 Shizuku。
+- 新增「常驻保活」：Shizuku 被关掉、被系统杀掉，60 秒内自动拉回。
+- 新增「开机自动启动 Shizuku」开关。
+- 安装 APK 前先复制到 `/data/local/tmp`，避开 `/data/adb` 权限限制；带并发锁，避免重复安装。
+- WebUI 状态卡与提示条改成"内置 Shizuku"的说法，未运行时按钮自动变成「启动 Shizuku」。
 
 **v1.2.0**
 
@@ -199,7 +236,9 @@ A：`/data/adb/shizuku_compat/module.log`，WebUI 右上角 ≡ 也能直接看�
 
 ## 七、说明
 
-- 只做一件事：把 Shizuku 权限按你的选择发给应用。不修改系统、不注入进程、不联网。
+- 做两件事：把 Shizuku 服务跑起来（用官方 APK，不修改）+ 把权限按你的选择发给应用。不修改系统、不注入进程、不联网。
+- 内置的 Shizuku APK 来自 https://github.com/RikkaApps/Shizuku ，遵循 Apache License 2.0，
+  许可证全文与署名见 `shizuku/LICENSE`、`shizuku/NOTICE`。
 - 用的都是系统公开命令（`pm`、`dumpsys`、`am`）和公开的 `app_process` 机制。
 - 不同机型 / ROM 的 `pm` 行为可能有差异，遇到问题先看运行日志。
 

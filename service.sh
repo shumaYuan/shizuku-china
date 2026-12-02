@@ -18,6 +18,7 @@ ensure_dirs
         sleep 2
         i=$((i + 1))
     done
+    ensure_shizuku
     apply_all
 ) >/dev/null 2>&1 &
 

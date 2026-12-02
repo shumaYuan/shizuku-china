@@ -25,6 +25,10 @@ PERM=moe.shizuku.manager.permission.API_V23
 SHIZUKU_PKG=moe.shizuku.privileged.api
 JAR=$MODDIR/bin/probe.jar
 
+# 模块自带的官方 Shizuku 安装包（原样未修改）
+SHIZUKU_APK_FILE=$MODDIR/shizuku/shizuku.apk
+SHIZUKU_BUNDLED_VER=13.6.0
+
 # ------------------------------------------------------------ 基础工具
 
 ensure_dirs() {
@@ -36,6 +40,8 @@ ensure_dirs() {
     [ -f "$STATE_DIR/auto_sync" ] || echo 1 > "$STATE_DIR/auto_sync"
     [ -f "$STATE_DIR/pending_sync" ] || echo 0 > "$STATE_DIR/pending_sync"
     [ -f "$STATE_DIR/donate_never" ] || echo 0 > "$STATE_DIR/donate_never"
+    [ -f "$STATE_DIR/boot_start" ] || echo 1 > "$STATE_DIR/boot_start"
+    [ -f "$STATE_DIR/keep_alive" ] || echo 1 > "$STATE_DIR/keep_alive"
     chmod 0755 "$DATA_DIR" "$STATE_DIR" "$APPS_DIR" "$ICON_DIR" 2>/dev/null
 }
 
@@ -209,8 +215,111 @@ shizuku_running() {
     return 1
 }
 
+# 没装 Shizuku 就用模块内置的官方 APK 装上（只在缺失时执行一次）
+ensure_shizuku() {
+    shizuku_installed && return 0
+    [ -f "$SHIZUKU_APK_FILE" ] || { log "内置 Shizuku APK 不存在"; return 1; }
+
+    # 并发保护：service.sh / boot-completed.sh / 守护进程可能同时想装
+    if mkdir "$DATA_DIR/install.lock" 2>/dev/null; then
+        _ensure_shizuku_locked
+        rc=$?
+        rmdir "$DATA_DIR/install.lock" 2>/dev/null
+        return $rc
+    fi
+
+    i=0
+    while [ $i -lt 30 ]; do
+        shizuku_installed && return 0
+        sleep 1
+        i=$((i + 1))
+    done
+    return 1
+}
+
+_ensure_shizuku_locked() {
+    # /data/adb 是 0700，system_server 读不到；先复制到 /data/local/tmp 再装
+    tmp_apk=/data/local/tmp/shizuku_compat_bundled.apk
+    if cp -f "$SHIZUKU_APK_FILE" "$tmp_apk" 2>/dev/null; then
+        chmod 0644 "$tmp_apk" 2>/dev/null
+    else
+        tmp_apk=$SHIZUKU_APK_FILE
+    fi
+
+    log "安装内置 Shizuku $SHIZUKU_BUNDLED_VER"
+    pm install -r -g -t --user 0 "$tmp_apk" >>"$LOG_FILE" 2>&1
+    rm -f /data/local/tmp/shizuku_compat_bundled.apk 2>/dev/null
+
+    i=0
+    while [ $i -lt 20 ]; do
+        if shizuku_installed; then
+            log "内置 Shizuku 安装完成"
+            return 0
+        fi
+        sleep 1
+        i=$((i + 1))
+    done
+    log "内置 Shizuku 安装失败"
+    return 1
+}
+
+# 已经在跑就什么都不做，没跑就拉起来
+start_shizuku() {
+    shizuku_running && return 0
+    restart_shizuku
+}
+
+# 常驻保活：Shizuku 被关掉、被系统杀掉，下一轮自动拉回来
+keep_shizuku_alive() {
+    if shizuku_running; then
+        echo 1 > "$STATE_DIR/service_seen" 2>/dev/null
+        return 0
+    fi
+
+    [ "$(get_flag keep_alive 1)" = "1" ] || return 0
+
+    # 没开"开机自启"、这一次开机也从没跑起来过，就不主动拉
+    seen=$(cat "$STATE_DIR/service_seen" 2>/dev/null | tr -d ' \r\n')
+    if [ "$(get_flag boot_start 1)" != "1" ] && [ "$seen" != "1" ]; then
+        return 0
+    fi
+
+    ensure_shizuku || return 1
+
+    log "检测到 Shizuku 未运行，自动拉起"
+    restart_shizuku >/dev/null 2>&1
+    if shizuku_running; then
+        echo 1 > "$STATE_DIR/service_seen" 2>/dev/null
+        set_flag pending_sync 0
+        log "自动拉起成功"
+        return 0
+    fi
+    log "自动拉起失败"
+    return 1
+}
+
+# 开机自动启动（受 boot_start 开关控制）
+boot_shizuku() {
+    [ "$(get_flag boot_start 1)" = "1" ] || return 0
+    ensure_shizuku || return 1
+
+    if ! shizuku_running; then
+        log "开机自动启动 Shizuku"
+        restart_shizuku >/dev/null 2>&1
+    fi
+
+    if shizuku_running; then
+        echo 1 > "$STATE_DIR/service_seen" 2>/dev/null
+        set_flag pending_sync 0
+        return 0
+    fi
+    return 1
+}
+
 # 重启 Shizuku 服务：让它在启动时重新读取运行时权限，授权立刻同步到 Shizuku 列表
 restart_shizuku() {
+    ensure_shizuku || { echo "Shizuku 未安装且内置包不可用"; return 1; }
+
     apk=$(pm path "$SHIZUKU_PKG" 2>/dev/null | head -n 1 | sed 's/^package://')
     if [ -z "$apk" ] || [ ! -f "$apk" ]; then
         echo "未安装 Shizuku"

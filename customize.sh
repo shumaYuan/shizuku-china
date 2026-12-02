@@ -19,6 +19,7 @@ chmod 0755 "$MODPATH"/*.sh 2>/dev/null
 chmod 0755 "$MODPATH"/bin/*.sh 2>/dev/null
 chmod 0644 "$MODPATH/module.prop" 2>/dev/null
 chmod 0644 "$MODPATH/bin/probe.jar" 2>/dev/null
+chmod 0644 "$MODPATH/shizuku/shizuku.apk" 2>/dev/null
 
 ui_print "- 脚本权限已设置"
 
@@ -35,6 +36,7 @@ chmod 0755 "$DATA" "$DATA/state" "$DATA/state/apps" "$DATA/icons" 2>/dev/null
 chmod 0644 "$DATA"/state/* 2>/dev/null
 
 ui_print "- 数据目录：/data/adb/shizuku_compat"
+ui_print "- 内置 Shizuku v13.6.0：开机会自动安装并启动"
 ui_print "- 默认：开启自动授权、新应用默认同意"
 ui_print "- 安装完成后重启手机生效"
 ui_print "- 也可以在模块页打开 WebUI 直接调整"
