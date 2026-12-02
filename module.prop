@@ -1,0 +1,6 @@
+id=shizuku_compat
+name=shizuku兼容
+version=v1.2.0
+versionCode=4
+author=爱慕杰
+description=可选择需要shizuku授权的应用进行授权，默认自动同意，支持逐应用开关
