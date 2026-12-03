@@ -350,6 +350,23 @@ _pm_install_skipverify() {
     return 1
 }
 
+# 只关掉桌面的启动入口，包本身和它的 ContentProvider 必须留着：
+# 客户端应用是靠 Shizuku 包里的 provider 拿到服务 binder 的，包删了谁都连不上
+hide_shizuku_icon() {
+    [ "$(get_flag hide_icon 1)" = "1" ] || return 0
+    act=$(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$SHIZUKU_PKG" 2>/dev/null | tail -n 1)
+    case "$act" in
+        */*) pm disable --user 0 "$act" >/dev/null 2>&1 && log "已隐藏 Shizuku 桌面图标：$act" ;;
+    esac
+    return 0
+}
+
+# 状态缓存立刻失效（改过授权/开关之后调用）
+invalidate_state() {
+    rm -f "$DATA_DIR/state.json" 2>/dev/null
+    return 0
+}
+
 # 安装模块自带的官方 Shizuku；$1=1 表示已装也强制覆盖安装
 install_shizuku_apk() {
     force=${1:-0}
@@ -369,17 +386,30 @@ install_shizuku_apk() {
     _pm_install_file "$apk" && { log "安装成功（临时文件）"; return 0; }
     _pm_install_skipverify "$apk" && { log "安装成功（跳过校验）"; return 0; }
 
+    # Play 版和 GitHub 版签名可能不同，覆盖安装会一直报 UPDATE_INCOMPATIBLE，
+    # 这种情况卸掉旧的再装模块自带的这份
+    if tail -n 40 "$LOG_FILE" 2>/dev/null | grep -qE "UPDATE_INCOMPATIBLE|signatures do not match|INCONSISTENT_CERTIFICATES"; then
+        log "签名不一致，卸载旧包后重装"
+        pm uninstall --user 0 "$SHIZUKU_PKG" >/dev/null 2>&1
+        sleep 1
+        _pm_install_stdin "$apk" && { log "卸载后安装成功"; return 0; }
+    fi
+
     log "内置 Shizuku 安装失败（三种方式都没成功）"
     return 1
 }
 
 # 没装 Shizuku 就用模块内置的官方 APK 装上
 ensure_shizuku() {
-    shizuku_installed && return 0
+    if shizuku_installed; then
+        hide_shizuku_icon
+        return 0
+    fi
 
     # 并发保护：service.sh / boot-completed.sh / 守护进程可能同时想装
     if mkdir "$DATA_DIR/install.lock" 2>/dev/null; then
         install_shizuku_apk 0
+        hide_shizuku_icon
         rmdir "$DATA_DIR/install.lock" 2>/dev/null
         i=0
         while [ $i -lt 10 ]; do
@@ -574,7 +604,9 @@ merge_missing_apps() {
     grep -o '"pkg":"[^"]*"' "$tmp" 2>/dev/null | sed 's/^"pkg":"//; s/"$//' | sort -u > "$tmp.have" 2>/dev/null
     [ -s "$tmp.have" ] || { rm -f "$tmp.have"; return 0; }
 
-    { list_pkgs_shell 2>/dev/null; list_pkgs_xml 2>/dev/null; } | sed '/^[[:space:]]*$/d' | sort -u \
+    src=$(list_pkgs_xml 2>/dev/null)
+    [ -n "$src" ] || src=$(list_pkgs_shell 2>/dev/null)
+    printf '%s\n' "$src" | sed '/^[[:space:]]*$/d' | sort -u \
         | grep -Fxv -f "$tmp.have" > "$tmp.miss" 2>/dev/null
     [ -s "$tmp.miss" ] || { rm -f "$tmp.have" "$tmp.miss"; return 0; }
 
@@ -599,20 +631,33 @@ merge_missing_apps() {
     rm -f "$tmp.have" "$tmp.miss"
 }
 
-# 供 WebUI 调用的 JSON 状态输出（dex 不可用时降级）
+# 供 WebUI 调用的 JSON 状态输出（带缓存，避免每次切页都重扫应用）
 build_state() {
     ensure_dirs
+    force=${1:-}
+    cache="$DATA_DIR/state.json"
+
+    # 20 秒内的缓存直接吐，切页面不再等 app_process + 包扫描
+    if [ "$force" != "force" ] && [ -s "$cache" ]; then
+        m=$(stat -c %Y "$cache" 2>/dev/null || echo 0)
+        now=$(date +%s 2>/dev/null || echo 0)
+        if [ "$m" -gt 0 ] 2>/dev/null && [ $((now - m)) -lt 20 ] 2>/dev/null; then
+            cat "$cache"
+            return 0
+        fi
+    fi
+
+    tmp="$DATA_DIR/.state.$$"
 
     if dex_ready; then
         # 不能把整包 JSON 塞进变量再 printf：Android 单个参数上限 128KB，
         # 应用一多就会报 "printf: Argument list too long"。这里落盘再 cat。
-        tmp="$DATA_DIR/.state.$$"
         probe state "$DATA_DIR" > "$tmp" 2>/dev/null
         # 末尾必须是 }，否则说明 dex 中途挂了，输出不完整，走降级
         if [ -s "$tmp" ] && [ "$(tail -c 1 "$tmp" 2>/dev/null)" = "}" ]; then
             merge_missing_apps "$tmp"
-            cat "$tmp"
-            rm -f "$tmp"
+            mv -f "$tmp" "$cache"
+            cat "$cache"
             return 0
         fi
         rm -f "$tmp"
@@ -624,19 +669,25 @@ build_state() {
     running=0
     shizuku_running && running=1
 
-    printf '{"ok":0,"mode":"shell","enabled":%s,"autoNew":%s,"restartApp":%s,"autoSync":%s,"pendingSync":%s,"shizuku":{"installed":%s,"running":%s,"version":""},"apps":[' \
-        "$(get_flag enabled 1)" "$(get_flag auto_new 1)" "$(get_flag restart_app 0)" \
-        "$(get_flag auto_sync 1)" "$(get_flag pending_sync 0)" "$installed" "$running"
+    {
+        printf '{"ok":0,"mode":"shell","enabled":%s,"autoNew":%s,"restartApp":%s,"autoSync":%s,"pendingSync":%s,"shizuku":{"installed":%s,"running":%s,"version":""},"apps":[' \
+            "$(get_flag enabled 1)" "$(get_flag auto_new 1)" "$(get_flag restart_app 0)" \
+            "$(get_flag auto_sync 1)" "$(get_flag pending_sync 0)" "$installed" "$running"
 
-    first=1
-    list_pkgs | while IFS= read -r pkg; do
-        is_valid_pkg "$pkg" || continue
-        sel=$(app_state "$pkg")
-        case "$sel" in 0|1) ;; *) sel=-1 ;; esac
-        [ "$first" = "1" ] || printf ','
-        first=0
-        printf '{"pkg":"%s","label":"%s","uid":0,"sys":0,"granted":-1,"selected":%s,"icon":""}' "$pkg" "$pkg" "$sel"
-    done
+        first=1
+        while IFS= read -r pkg; do
+            is_valid_pkg "$pkg" || continue
+            sel=$(app_state "$pkg")
+            case "$sel" in 0|1) ;; *) sel=-1 ;; esac
+            [ "$first" = "1" ] || printf ','
+            first=0
+            printf '{"pkg":"%s","label":"%s","uid":0,"sys":0,"granted":-1,"selected":%s,"icon":""}' "$pkg" "$pkg" "$sel"
+        done <<EOF
+$(list_pkgs)
+EOF
+        printf ']}'
+    } > "$tmp"
 
-    printf ']}'
+    mv -f "$tmp" "$cache"
+    cat "$cache"
 }

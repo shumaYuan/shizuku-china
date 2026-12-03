@@ -23,7 +23,7 @@ case "$cmd" in
         key=$1
         val=$2
         case "$key" in
-            enabled|auto_new|restart_app|auto_sync|interval|boot_start|keep_alive)
+            enabled|auto_new|restart_app|auto_sync|interval|boot_start|keep_alive|hide_icon)
                 if [ "$key" = "interval" ]; then
                     case "$val" in
                         ''|*[!0-9]*) echo "bad"; exit 2 ;;
@@ -37,6 +37,10 @@ case "$cmd" in
                 if [ "$key" = "enabled" ] && [ "$val" = "1" ]; then
                     apply_all
                 fi
+                if [ "$key" = "hide_icon" ] && [ "$val" = "1" ]; then
+                    hide_shizuku_icon
+                fi
+                invalidate_state
                 echo "ok"
                 ;;
             *)
@@ -73,6 +77,7 @@ case "$cmd" in
         if [ "$old" != "$val" ] && shizuku_running; then
             set_flag pending_sync 1
         fi
+        invalidate_state
         echo "ok"
         ;;
 
@@ -100,6 +105,7 @@ case "$cmd" in
             is_valid_pkg "$pkg" && restart_pkg "$pkg"
         done
         shizuku_running && set_flag pending_sync 1
+        invalidate_state
         echo "ok"
         ;;
 
@@ -107,6 +113,7 @@ case "$cmd" in
     apply)
         ensure_dirs
         apply_all
+        invalidate_state
         echo "ok"
         ;;
 
@@ -115,7 +122,7 @@ case "$cmd" in
         ensure_dirs
         rm -rf "$ICON_DIR"
         mkdir -p "$ICON_DIR"
-        build_state
+        build_state force
         ;;
 
     # 轻量开关状态（不进 dex，用于新增的内置 Shizuku 开关）
@@ -140,6 +147,8 @@ case "$cmd" in
         log "WebUI 触发一键修复"
         echo "== 重新安装内置 Shizuku =="
         install_shizuku_apk 1
+        hide_shizuku_icon
+        invalidate_state
         echo
         echo "== 启动 Shizuku =="
         restart_shizuku
@@ -150,6 +159,7 @@ case "$cmd" in
     # 重启 Shizuku 服务，让授权立刻同步
     restart-shizuku)
         restart_shizuku
+        invalidate_state
         ;;
 
     # 赞赏码弹窗：hit 每次进页面调用一次；never 表示以后不再弹
