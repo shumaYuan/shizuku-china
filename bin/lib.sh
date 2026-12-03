@@ -156,11 +156,26 @@ list_pkgs_shell() {
     '
 }
 
-# 两个来源取并集：探针可能因为包可见性漏掉应用，dumpsys 是全量的
+# 第三来源：系统里的 packages.xml，权限声明在这里是全量的，
+# 也不受 dumpsys 输出格式变化影响
+list_pkgs_xml() {
+    [ -r /data/system/packages.xml ] || return 1
+    awk -v perm="$PERM" -v self="$SHIZUKU_PKG" '
+        /<package name="/ {
+            pkg = $0
+            sub(/.*<package name="/, "", pkg)
+            sub(/".*/, "", pkg)
+        }
+        index($0, perm) > 0 && pkg != "" && pkg != self { print pkg }
+    ' /data/system/packages.xml | sort -u
+}
+
+# 多来源取并集：任何一个来源漏掉的应用都会被补回来
 list_pkgs() {
     {
         list_pkgs_dex 2>/dev/null
         list_pkgs_shell 2>/dev/null
+        list_pkgs_xml 2>/dev/null
     } | sed '/^[[:space:]]*$/d' | sort -u
 }
 
@@ -248,18 +263,45 @@ apk_bytes() {
 
 # Shizuku 的 base.apk 路径
 shizuku_apk_path() {
-    pm path "$SHIZUKU_PKG" 2>/dev/null | head -n 1 | sed 's/^package://'
+    pm path "$SHIZUKU_PKG" 2>/dev/null | head -n 1 | sed 's/^package://' | tr -d ' \r\n'
 }
 
-# Shizuku 的 native 库目录（启动器 libshizuku.so 在这里）
-shizuku_libdir() {
+# 启动器候选路径：系统登记的 native 库目录 → APK 同级 lib/<abi> → 模块自带的起步器
+# 有的系统装完 APK 不解压 native 库，legacyNativeLibraryDir 根本不存在，
+# 只认那一条就会报「找不到 Shizuku 启动器」，所以这里给多个候选，
+# 并且模块里直接内置了 libshizuku.so，任何情况下都能启动服务
+starter_candidates() {
     apk=$1
     [ -n "$apk" ] || return 1
-    libdir=$(dumpsys package "$SHIZUKU_PKG" 2>/dev/null | grep -m1 "legacyNativeLibraryDir=" | sed 's/.*legacyNativeLibraryDir=//' | tr -d ' \r')
-    if [ -z "$libdir" ] || [ ! -d "$libdir" ]; then
-        libdir="$(dirname "$apk")/lib/$(getprop ro.product.cpu.abi)"
+    libdir=$(dumpsys package "$SHIZUKU_PKG" 2>/dev/null | grep -m1 "legacyNativeLibraryDir=" | sed 's/.*legacyNativeLibraryDir=//' | tr -d ' \r\n')
+    for d in "$libdir" "$(dirname "$apk")/lib/arm64" "$(dirname "$apk")/lib/arm64-v8a" "$(dirname "$apk")/lib"; do
+        [ -n "$d" ] || continue
+        [ -f "$d/libshizuku.so" ] && echo "$d/libshizuku.so"
+    done
+
+    case "$(getprop ro.product.cpu.abi)" in
+        arm64*)  e=arm64 ;;
+        armeabi*|arm*) e=arm ;;
+        x86_64*) e=x86_64 ;;
+        x86*)    e=x86 ;;
+        *) e= ;;
+    esac
+    src="$MODDIR/bin/starter/$e/libshizuku.so"
+    if [ -n "$e" ] && [ -f "$src" ]; then
+        # /data/local/tmp 在 shell 域，su 一定能执行；不行再直接跑模块里的
+        dst="/data/local/tmp/shizuku_starter"
+        if cp -f "$src" "$dst" 2>/dev/null; then
+            chmod 755 "$dst" 2>/dev/null
+            restorecon "$dst" 2>/dev/null
+            echo "$dst"
+        fi
+        echo "$src"
     fi
-    echo "$libdir"
+}
+
+# 诊断用：第一个候选
+shizuku_libdir() {
+    starter_candidates "$1" 2>/dev/null | head -n 1 | xargs -r dirname 2>/dev/null
 }
 
 # 三种安装方式，依次尝试；都失败才返回 1
@@ -416,20 +458,16 @@ restart_shizuku() {
 
     pm enable --user 0 "$SHIZUKU_PKG" >/dev/null 2>&1
 
-    apk=$(pm path "$SHIZUKU_PKG" 2>/dev/null | head -n 1 | sed 's/^package://')
+    apk=$(shizuku_apk_path)
     if [ -z "$apk" ] || [ ! -f "$apk" ]; then
         echo "未安装 Shizuku"
         return 1
     fi
 
-    libdir=$(dumpsys package "$SHIZUKU_PKG" 2>/dev/null | grep -m1 "legacyNativeLibraryDir=" | sed 's/.*legacyNativeLibraryDir=//' | tr -d ' \r')
-    if [ -z "$libdir" ] || [ ! -d "$libdir" ]; then
-        libdir="$(dirname "$apk")/lib/$(getprop ro.product.cpu.abi)"
-    fi
-
-    starter="$libdir/libshizuku.so"
-    if [ ! -f "$starter" ]; then
+    cands=$(starter_candidates "$apk")
+    if [ -z "$cands" ]; then
         echo "找不到 Shizuku 启动器"
+        log "starter missing: apk=$apk abi=$(getprop ro.product.cpu.abi)"
         return 1
     fi
 
@@ -449,22 +487,34 @@ restart_shizuku() {
         sleep 1
     fi
 
-    log "启动 Shizuku：$starter --apk=$apk"
-    if [ -x "$starter" ]; then
-        ( "$starter" --apk="$apk" >>"$LOG_FILE" 2>&1 & )
-    else
-        log "启动器没有执行位，改用 linker64"
-        ( /system/bin/linker64 "$starter" --apk="$apk" >>"$LOG_FILE" 2>&1 & )
-    fi
-
-    sleep 3
-
-    # 模块脚本的 SELinux 域偶尔会被挡住，退一步走 KernelSU 的 su
-    if ! shizuku_running && [ -x /system/bin/su ]; then
-        log "直接启动未生效，尝试经 su 启动"
-        ( /system/bin/su -c "$starter --apk=$apk" >>"$LOG_FILE" 2>&1 & )
+    # 依次试每个候选启动器；同一个启动器再用两种参数写法，
+    # 参数形式在不同版本间有过变化（--apk=path / --apk path）
+    while IFS= read -r starter; do
+        [ -n "$starter" ] || continue
+        log "尝试启动器：$starter"
+        if [ -x "$starter" ]; then
+            ( "$starter" --apk="$apk" >>"$LOG_FILE" 2>&1 & )
+        else
+            log "启动器没有执行位，改用 linker64"
+            ( /system/bin/linker64 "$starter" --apk="$apk" >>"$LOG_FILE" 2>&1 & )
+        fi
         sleep 3
-    fi
+        shizuku_running && break
+
+        log "失败，再用空格参数试一次：$starter"
+        ( "$starter" --apk "$apk" >>"$LOG_FILE" 2>&1 & )
+        sleep 2
+        shizuku_running && break
+
+        if [ -x /system/bin/su ]; then
+            log "再经 su 试一次：$starter"
+            ( /system/bin/su -c "$starter --apk=$apk" >>"$LOG_FILE" 2>&1 & )
+            sleep 3
+            shizuku_running && break
+        fi
+    done <<EOF
+$cands
+EOF
 
     if shizuku_running; then
         set_flag pending_sync 0
@@ -495,12 +545,14 @@ diag_report() {
 
     apk=$(shizuku_apk_path)
     if [ -n "$apk" ]; then
-        echo "Shizuku 包：已安装 -> $apk"
-        libdir=$(shizuku_libdir "$apk")
-        if [ -f "$libdir/libshizuku.so" ]; then
-            echo "启动器：$libdir/libshizuku.so 存在"
+        echo "Shizuku 包：已安装（模块自带的这份，卸载后会自动补装）"
+        echo "  路径：$apk"
+        cands=$(starter_candidates "$apk")
+        if [ -n "$cands" ]; then
+            echo "启动器：可用"
+            echo "$cands" | sed 's/^/  - /'
         else
-            echo "启动器：$libdir/libshizuku.so 缺失"
+            echo "启动器：缺失（系统没解压 native 库，模块自带起步器也没找到）"
         fi
     else
         echo "Shizuku 包：未安装（pm path 为空）"
@@ -510,6 +562,7 @@ diag_report() {
     echo "用户：$(user_ids)"
     echo "探针识别：$(list_pkgs_dex 2>/dev/null | wc -l | tr -d ' ') 个"
     echo "dumpsys 识别：$(list_pkgs_shell 2>/dev/null | wc -l | tr -d ' ') 个"
+    echo "packages.xml 识别：$(list_pkgs_xml 2>/dev/null | wc -l | tr -d ' ') 个"
     echo "开关：boot_start=$(get_flag boot_start 1) keep_alive=$(get_flag keep_alive 1)"
     echo "----- 最近日志 -----"
     tail -n 20 "$LOG_FILE" 2>/dev/null
@@ -521,7 +574,7 @@ merge_missing_apps() {
     grep -o '"pkg":"[^"]*"' "$tmp" 2>/dev/null | sed 's/^"pkg":"//; s/"$//' | sort -u > "$tmp.have" 2>/dev/null
     [ -s "$tmp.have" ] || { rm -f "$tmp.have"; return 0; }
 
-    list_pkgs_shell 2>/dev/null | sed '/^[[:space:]]*$/d' | sort -u \
+    { list_pkgs_shell 2>/dev/null; list_pkgs_xml 2>/dev/null; } | sed '/^[[:space:]]*$/d' | sort -u \
         | grep -Fxv -f "$tmp.have" > "$tmp.miss" 2>/dev/null
     [ -s "$tmp.miss" ] || { rm -f "$tmp.have" "$tmp.miss"; return 0; }
 
@@ -532,7 +585,12 @@ merge_missing_apps() {
         is_valid_pkg "$p" || continue
         sel=$(app_state "$p")
         case "$sel" in 0|1) ;; *) sel=-1 ;; esac
-        printf ',{"pkg":"%s","label":"%s","uid":0,"sys":0,"granted":-1,"selected":%s,"icon":""}' "$p" "$p" "$sel" >> "$tmp.new"
+        gr=-1
+        case "$(pm check-permission "$PERM" "$p" 2>/dev/null)" in
+            *granted*) gr=1 ;;
+            *denied*)  gr=0 ;;
+        esac
+        printf ',{"pkg":"%s","label":"%s","uid":0,"sys":0,"granted":%s,"selected":%s,"icon":""}' "$p" "$p" "$gr" "$sel" >> "$tmp.new"
         log "state 补入应用：$p"
     done < "$tmp.miss"
 
