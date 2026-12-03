@@ -54,7 +54,7 @@ Shizuku 只在**启动时**读取一次权限状态并缓存在内存里（源�
 
 ## 二、安装
 
-- **KernelSU**：管理器 → 模块 → 从本地安装 → 选择 `shizuku-compat-v2.0.1.zip` → 重启手机。
+- **KernelSU**：管理器 → 模块 → 从本地安装 → 选择 `shizuku-compat-v2.0.9.zip` → 重启手机。
 - **不需要另外安装 Shizuku**：模块自带，第一次开机会自动装好并启动。
 - **Magisk 20.4+**：同样可以直接刷入（自带 `update-binary`）。
 - 安装只需要 KernelSU 的 root 权限，模块脚本全部以 root 执行，**用临时 root 会话也可以**。
@@ -202,19 +202,22 @@ A：`/data/adb/shizuku_compat/module.log`，WebUI 右上角 ≡ 也能直接看�
 
 ## 六、更新日志
 
+**v2.0.9**
+
+- 修 WebUI 显示「已授权 0 / 20」：root 下 `app_process` 的 `checkPermission` 会因 USER_NULL 全部返回 DENIED，改成直接读系统权威记录（`/data/system/users/*/runtime-permissions.xml`、`packages.xml`）来回填授权状态。
+- 修「Shizuku 明明在跑，页面显示未运行」：服务检测改成 `pidof` → `ps` → `service list` 三级兜底。
+- 安装后默认隐藏 Shizuku 桌面图标（`hide_icon`，默认开），包和 ContentProvider 保留；桌面残留的旧快捷方式长按删一次即可。
+- 「启动 Shizuku / 立即授权」挪到页面顶部。
+- 打开页面先用上次状态垫底，状态加 20 秒缓存，不再黑屏等十几秒。
+- 授权、重启、全选等慢操作全部丢后台，点完立刻响应。
+
 **v2.0.1**
 
-- 内置 Shizuku 的安装改成三种方式依次尝试：stdin 流式安装、`/data/local/tmp` 临时文件、跳过校验安装，全部失败会把原因写进日志。
-- 新增「诊断 / 一键修复」按钮：一次打印机型、ABI、SELinux、内置 APK 大小、包状态、启动器路径和最近日志；修复会强制重装并重启服务。
-- 启动失败时会自动改用 `su` 再试一次，启动器的输出也写进日志，不再吞掉。
-- 页面加入进场动效（卡片、列表逐条、按钮按压），并遵循系统的"减少动画"设置。
-- 点「不再提示」后不再弹那条"以后不再弹"的提示。
-- 「启动 Shizuku / 立即授权」挪到页面顶部；打开页面先用上次的状态垫底，不再黑屏等。
-- 按钮点击后不再同步跑全量授权和重启，全部丢后台，点完立刻响应。
-- WebUI 状态加了 20 秒缓存，并把全量 `dumpsys package` 从常用路径里拿掉，切页面不再黑屏等十几秒。
-- 不再隐藏 Shizuku 桌面图标（上一版隐藏会把点图标变成跳应用详情，已恢复入口）；包和它的 ContentProvider 保留——客户端要靠它拿服务。
-- 启动器不再只认系统解压出来的 native 库目录：模块内置 arm64 / arm / x86 / x86_64 四个 `libshizuku.so`，系统目录找不到时自动从模块里取一份放到 `/data/local/tmp` 启动，并依次试 `--apk=路径`、`--apk 路径`、经 `su` 三种方式。
-- 应用列表改成三源并集（dex 探针 + `dumpsys package` + `packages.xml`），探针因包可见性漏掉的应用会补进来；授权 / 撤销对系统里所有用户生效（含分身、工作资料）。
+- 内置 Shizuku 的安装改成三种方式依次尝试：stdin、`/data/local/tmp` 临时文件、跳过校验，失败原因写日志；签名不一致时先卸载旧包再装。
+- 新增「诊断 / 一键修复」。
+- 启动器不再只认系统解压的 native 库目录：模块内置 arm64 / arm / x86_64 / x86 四个 `libshizuku.so`，自动放到 `/data/local/tmp` 启动，并依次试 `--apk=路径`、`--apk 路径`、经 `su` 三种方式。
+- 应用列表三源并集（dex 探针 + `dumpsys package` + `packages.xml`）；授权 / 撤销覆盖所有用户。
+- 页面进场动效；「不再提示」后不再弹提示。
 
 **v2.0.0**
 

@@ -307,7 +307,7 @@
   /* 上次的状态先垫上，打开页面立刻有内容，不用盯黑屏 */
   function readCache() {
     try {
-      var raw = localStorage.getItem('szc_state');
+      var raw = localStorage.getItem('szc_state_v209');
       if (!raw) return null;
       var box = JSON.parse(raw);
       if (!box || !box.t || Date.now() - box.t > 300000) return null;
@@ -316,7 +316,7 @@
   }
 
   function writeCache(text) {
-    try { localStorage.setItem('szc_state', JSON.stringify({ t: Date.now(), j: text })); } catch (e) {}
+    try { localStorage.setItem('szc_state_v209', JSON.stringify({ t: Date.now(), j: text })); } catch (e) {}
   }
 
   function load(force) {

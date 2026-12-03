@@ -177,6 +177,53 @@ list_pkgs_xml() {
     ' "$src" | sort -u > "$cache.tmp" 2>/dev/null && mv -f "$cache.tmp" "$cache" && cat "$cache"
 }
 
+# 系统里真正被授予该权限的包（runtime-permissions.xml 是权威记录）
+list_granted_xml() {
+    for f in /data/system/users/*/runtime-permissions.xml; do
+        [ -r "$f" ] || continue
+        awk -v perm="$PERM" '
+            /<pkg name="/ {
+                pkg = $0
+                sub(/.*<pkg name="/, "", pkg)
+                sub(/".*/, "", pkg)
+            }
+            index($0, perm) > 0 && index($0, "granted=\"true\"") > 0 && pkg != "" { print pkg }
+        ' "$f"
+    done
+    if [ -r /data/system/packages.xml ]; then
+        awk -v perm="$PERM" '
+            /<package name="/ {
+                pkg = $0
+                sub(/.*<package name="/, "", pkg)
+                sub(/".*/, "", pkg)
+            }
+            index($0, perm) > 0 && index($0, "granted=\"true\"") > 0 && pkg != "" { print pkg }
+        ' /data/system/packages.xml
+    fi | sort -u
+}
+
+# 探针拿不到正确的 running/granted（root 跑 app_process 时 userId 是 USER_NULL，
+# checkPermission 会一直返回 DENIED），这里用 shell 侧的真实数据把 JSON 修回来
+patch_state() {
+    f=$1
+    [ -s "$f" ] || return 0
+
+    if shizuku_running; then
+        sed -i 's/"running":0/"running":1/' "$f" 2>/dev/null
+    fi
+
+    granted=$(list_granted_xml 2>/dev/null | sed '/^[[:space:]]*$/d' | sort -u)
+    [ -n "$granted" ] || return 0
+
+    set --
+    for p in $granted; do
+        is_valid_pkg "$p" || continue
+        set -- "$@" -e "s/\({\"pkg\":\"$p\",[^{}]*\"granted\":\)0/\11/"
+    done
+    [ $# -gt 0 ] && sed -i "$@" "$f" 2>/dev/null
+    return 0
+}
+
 # 多来源取并集：任何一个来源漏掉的应用都会被补回来
 list_pkgs() {
     {
@@ -259,7 +306,9 @@ restart_pkg() {
 shizuku_running() {
     pids=$(pidof shizuku_server 2>/dev/null)
     [ -n "$pids" ] && return 0
-    ps -A 2>/dev/null | grep -q "shizuku_server" && return 0
+    ps -A 2>/dev/null | grep -E "shizuku_server|moe\.shizuku\.server" | grep -v grep >/dev/null 2>&1 && return 0
+    # 服务端会往 servicemanager 注册 binder，ps 被限制时用这个兜底
+    service list 2>/dev/null | grep -q "shizuku" && return 0
     return 1
 }
 
@@ -360,7 +409,7 @@ _pm_install_skipverify() {
 # 只关掉桌面的启动入口，包本身和它的 ContentProvider 必须留着：
 # 客户端应用是靠 Shizuku 包里的 provider 拿到服务 binder 的，包删了谁都连不上
 hide_shizuku_icon() {
-    [ "$(get_flag hide_icon 0)" = "1" ] || return 0
+    [ "$(get_flag hide_icon 1)" = "1" ] || return 0
     act=$(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$SHIZUKU_PKG" 2>/dev/null | tail -n 1)
     case "$act" in
         */*)
@@ -379,7 +428,7 @@ background() {
 
 # 需要图标回来时把启动入口重新打开
 show_shizuku_icon() {
-    [ "$(get_flag hide_icon 0)" = "1" ] && return 0
+    [ "$(get_flag hide_icon 1)" = "1" ] && return 0
     # 之前隐藏过就按记录恢复
     act=$(cat "$STATE_DIR/hidden_activity" 2>/dev/null | tr -d ' \r\n')
     if [ -n "$act" ]; then
@@ -690,6 +739,7 @@ build_state() {
         # 末尾必须是 }，否则说明 dex 中途挂了，输出不完整，走降级
         if [ -s "$tmp" ] && [ "$(tail -c 1 "$tmp" 2>/dev/null)" = "}" ]; then
             merge_missing_apps "$tmp"
+            patch_state "$tmp"
             mv -f "$tmp" "$cache"
             cat "$cache"
             return 0
@@ -722,6 +772,7 @@ EOF
         printf ']}'
     } > "$tmp"
 
+    patch_state "$tmp"
     mv -f "$tmp" "$cache"
     cat "$cache"
 }
