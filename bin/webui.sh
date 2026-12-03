@@ -1,0 +1,142 @@
+#!/system/bin/sh
+# ============================================================
+#  shizuku兼容 · WebUI 后端入口
+#  所有 WebUI 的读写都通过这里，参数都做过校验
+# ============================================================
+
+SELF_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
+. "$SELF_DIR/lib.sh"
+
+cmd=$1
+shift 2>/dev/null
+
+case "$cmd" in
+
+    # 完整状态（含应用名、包名、图标 base64、授权状态）
+    state)
+        ensure_dirs
+        build_state
+        ;;
+
+    # 开关：set enabled 1 / set auto_new 0 / set restart_app 1
+    set)
+        key=$1
+        val=$2
+        case "$key" in
+            enabled|auto_new|restart_app|auto_sync|interval)
+                if [ "$key" = "interval" ]; then
+                    case "$val" in
+                        ''|*[!0-9]*) echo "bad"; exit 2 ;;
+                    esac
+                    [ "$val" -ge 10 ] 2>/dev/null || val=10
+                    [ "$val" -le 3600 ] 2>/dev/null || val=3600
+                    echo "$val" > "$STATE_DIR/interval"
+                else
+                    set_flag "$key" "$val"
+                fi
+                if [ "$key" = "enabled" ] && [ "$val" = "1" ]; then
+                    apply_all
+                fi
+                echo "ok"
+                ;;
+            *)
+                echo "bad"; exit 2
+                ;;
+        esac
+        ;;
+
+    # 单个应用：setapp com.foo 1
+    setapp)
+        pkg=$1
+        val=$2
+        is_valid_pkg "$pkg" || { echo "bad"; exit 2; }
+        case "$val" in
+            0|1) ;;
+            *) echo "bad"; exit 2 ;;
+        esac
+
+        ensure_dirs
+        old=$(app_state "$pkg")
+        set_app_state "$pkg" "$val"
+
+        if [ "$val" = "1" ]; then
+            if shizuku_installed; then
+                grant_pkg "$pkg"
+                [ "$(get_flag restart_app 0)" = "1" ] && restart_pkg "$pkg"
+            fi
+        else
+            if shizuku_installed; then
+                revoke_pkg "$pkg"
+            fi
+        fi
+        # Shizuku 只在启动时读权限，改动后需要它重启才能同步
+        if [ "$old" != "$val" ] && shizuku_running; then
+            set_flag pending_sync 1
+        fi
+        echo "ok"
+        ;;
+
+    # 全选 / 全不选：setall 1
+    setall)
+        val=$1
+        case "$val" in
+            0|1) ;;
+            *) echo "bad"; exit 2 ;;
+        esac
+
+        ensure_dirs
+        list_pkgs | while IFS= read -r pkg; do
+            is_valid_pkg "$pkg" || continue
+            set_app_state "$pkg" "$val"
+            if shizuku_installed; then
+                if [ "$val" = "1" ]; then
+                    grant_pkg "$pkg"
+                else
+                    revoke_pkg "$pkg"
+                fi
+            fi
+        done
+        [ "$val" = "1" ] && [ "$(get_flag restart_app 0)" = "1" ] && list_pkgs | while IFS= read -r pkg; do
+            is_valid_pkg "$pkg" && restart_pkg "$pkg"
+        done
+        shizuku_running && set_flag pending_sync 1
+        echo "ok"
+        ;;
+
+    # 立即重新校验一遍授权
+    apply)
+        ensure_dirs
+        apply_all
+        echo "ok"
+        ;;
+
+    # 清掉图标缓存并重新扫描
+    refresh)
+        ensure_dirs
+        rm -rf "$ICON_DIR"
+        mkdir -p "$ICON_DIR"
+        build_state
+        ;;
+
+    # 重启 Shizuku 服务，让授权立刻同步
+    restart-shizuku)
+        restart_shizuku
+        ;;
+
+    # 清空日志
+    clearlog)
+        : > "$LOG_FILE"
+        echo "ok"
+        ;;
+
+    # 查看最近日志
+    log)
+        trim_log
+        tail -n 120 "$LOG_FILE" 2>/dev/null
+        ;;
+
+    *)
+        echo "unknown"
+        exit 2
+        ;;
+esac
