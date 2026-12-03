@@ -215,17 +215,111 @@ shizuku_running() {
     return 1
 }
 
-# 没装 Shizuku 就用模块内置的官方 APK 装上（只在缺失时执行一次）
+# 内置 APK 的字节数
+apk_bytes() {
+    wc -c < "$1" 2>/dev/null | tr -d ' \r\n'
+}
+
+# Shizuku 的 base.apk 路径
+shizuku_apk_path() {
+    pm path "$SHIZUKU_PKG" 2>/dev/null | head -n 1 | sed 's/^package://'
+}
+
+# Shizuku 的 native 库目录（启动器 libshizuku.so 在这里）
+shizuku_libdir() {
+    apk=$1
+    [ -n "$apk" ] || return 1
+    libdir=$(dumpsys package "$SHIZUKU_PKG" 2>/dev/null | grep -m1 "legacyNativeLibraryDir=" | sed 's/.*legacyNativeLibraryDir=//' | tr -d ' \r')
+    if [ -z "$libdir" ] || [ ! -d "$libdir" ]; then
+        libdir="$(dirname "$apk")/lib/$(getprop ro.product.cpu.abi)"
+    fi
+    echo "$libdir"
+}
+
+# 三种安装方式，依次尝试；都失败才返回 1
+_pm_install_stdin() {
+    apk=$1
+    size=$(apk_bytes "$apk")
+    [ -n "$size" ] && [ "$size" -gt 0 ] 2>/dev/null || return 1
+    log "pm install（stdin，$size 字节）"
+    out=$(pm install -r -g -t --user 0 -S "$size" < "$apk" 2>&1)
+    echo "$out" >> "$LOG_FILE"
+    case "$out" in
+        *Success*|*success*) return 0 ;;
+    esac
+    log "stdin 安装返回：$(echo "$out" | tr '\n' ' ' | cut -c1-200)"
+    return 1
+}
+
+_pm_install_file() {
+    apk=$1
+    tmp=/data/local/tmp/shizuku_compat_$$.apk
+    cp -f "$apk" "$tmp" 2>/dev/null || return 1
+    chmod 0644 "$tmp" 2>/dev/null
+    restorecon "$tmp" >/dev/null 2>&1
+    log "pm install（临时文件）"
+    out=$(pm install -r -g -t --user 0 "$tmp" 2>&1)
+    echo "$out" >> "$LOG_FILE"
+    rm -f "$tmp" 2>/dev/null
+    case "$out" in
+        *Success*|*success*) return 0 ;;
+    esac
+    log "临时文件安装返回：$(echo "$out" | tr '\n' ' ' | cut -c1-200)"
+    return 1
+}
+
+_pm_install_skipverify() {
+    apk=$1
+    size=$(apk_bytes "$apk")
+    [ -n "$size" ] && [ "$size" -gt 0 ] 2>/dev/null || return 1
+    log "pm install（跳过校验）"
+    out=$(pm install -r -g -t --user 0 --skip-verification -S "$size" < "$apk" 2>&1)
+    echo "$out" >> "$LOG_FILE"
+    case "$out" in
+        *Success*|*success*) return 0 ;;
+    esac
+    log "跳过校验安装返回：$(echo "$out" | tr '\n' ' ' | cut -c1-200)"
+    return 1
+}
+
+# 安装模块自带的官方 Shizuku；$1=1 表示已装也强制覆盖安装
+install_shizuku_apk() {
+    force=${1:-0}
+    apk=$SHIZUKU_APK_FILE
+    # 兼容模块还没合并到 modules 的情况
+    [ -f "$apk" ] || apk=/data/adb/modules/shizuku_compat/shizuku/shizuku.apk
+    [ -f "$apk" ] || apk=/data/adb/modules_update/shizuku_compat/shizuku/shizuku.apk
+    [ -f "$apk" ] || { log "内置 APK 缺失：$SHIZUKU_APK_FILE"; return 1; }
+
+    if [ "$force" != "1" ] && shizuku_installed; then
+        return 0
+    fi
+
+    log "安装内置 Shizuku：$apk（$(apk_bytes "$apk") 字节，force=$force）"
+
+    _pm_install_stdin "$apk" && { log "安装成功（stdin）"; return 0; }
+    _pm_install_file "$apk" && { log "安装成功（临时文件）"; return 0; }
+    _pm_install_skipverify "$apk" && { log "安装成功（跳过校验）"; return 0; }
+
+    log "内置 Shizuku 安装失败（三种方式都没成功）"
+    return 1
+}
+
+# 没装 Shizuku 就用模块内置的官方 APK 装上
 ensure_shizuku() {
     shizuku_installed && return 0
-    [ -f "$SHIZUKU_APK_FILE" ] || { log "内置 Shizuku APK 不存在"; return 1; }
 
     # 并发保护：service.sh / boot-completed.sh / 守护进程可能同时想装
     if mkdir "$DATA_DIR/install.lock" 2>/dev/null; then
-        _ensure_shizuku_locked
-        rc=$?
+        install_shizuku_apk 0
         rmdir "$DATA_DIR/install.lock" 2>/dev/null
-        return $rc
+        i=0
+        while [ $i -lt 10 ]; do
+            shizuku_installed && return 0
+            sleep 1
+            i=$((i + 1))
+        done
+        return 1
     fi
 
     i=0
@@ -234,32 +328,6 @@ ensure_shizuku() {
         sleep 1
         i=$((i + 1))
     done
-    return 1
-}
-
-_ensure_shizuku_locked() {
-    # /data/adb 是 0700，system_server 读不到；先复制到 /data/local/tmp 再装
-    tmp_apk=/data/local/tmp/shizuku_compat_bundled.apk
-    if cp -f "$SHIZUKU_APK_FILE" "$tmp_apk" 2>/dev/null; then
-        chmod 0644 "$tmp_apk" 2>/dev/null
-    else
-        tmp_apk=$SHIZUKU_APK_FILE
-    fi
-
-    log "安装内置 Shizuku $SHIZUKU_BUNDLED_VER"
-    pm install -r -g -t --user 0 "$tmp_apk" >>"$LOG_FILE" 2>&1
-    rm -f /data/local/tmp/shizuku_compat_bundled.apk 2>/dev/null
-
-    i=0
-    while [ $i -lt 20 ]; do
-        if shizuku_installed; then
-            log "内置 Shizuku 安装完成"
-            return 0
-        fi
-        sleep 1
-        i=$((i + 1))
-    done
-    log "内置 Shizuku 安装失败"
     return 1
 }
 
@@ -320,6 +388,8 @@ boot_shizuku() {
 restart_shizuku() {
     ensure_shizuku || { echo "Shizuku 未安装且内置包不可用"; return 1; }
 
+    pm enable --user 0 "$SHIZUKU_PKG" >/dev/null 2>&1
+
     apk=$(pm path "$SHIZUKU_PKG" 2>/dev/null | head -n 1 | sed 's/^package://')
     if [ -z "$apk" ] || [ ! -f "$apk" ]; then
         echo "未安装 Shizuku"
@@ -355,21 +425,18 @@ restart_shizuku() {
 
     log "启动 Shizuku：$starter --apk=$apk"
     if [ -x "$starter" ]; then
-        ( "$starter" --apk="$apk" >/dev/null 2>&1 & )
+        ( "$starter" --apk="$apk" >>"$LOG_FILE" 2>&1 & )
     else
-        ( /system/bin/linker64 "$starter" --apk="$apk" >/dev/null 2>&1 & )
+        log "启动器没有执行位，改用 linker64"
+        ( /system/bin/linker64 "$starter" --apk="$apk" >>"$LOG_FILE" 2>&1 & )
     fi
 
-    sleep 2
+    sleep 3
 
     # 模块脚本的 SELinux 域偶尔会被挡住，退一步走 KernelSU 的 su
-    if ! shizuku_running; then
+    if ! shizuku_running && [ -x /system/bin/su ]; then
         log "直接启动未生效，尝试经 su 启动"
-        if command -v timeout >/dev/null 2>&1; then
-            ( timeout 10 /system/bin/su -c "$starter --apk=$apk" >/dev/null 2>&1 & )
-        else
-            ( /system/bin/su -c "$starter --apk=$apk" >/dev/null 2>&1 & )
-        fi
+        ( /system/bin/su -c "$starter --apk=$apk" >>"$LOG_FILE" 2>&1 & )
         sleep 3
     fi
 
@@ -382,6 +449,41 @@ restart_shizuku() {
     echo "已发送启动指令，若仍显示未运行请手动打开 Shizuku"
     log "restart shizuku 未确认"
     return 1
+}
+
+# 诊断信息：手机上出问题时，把这段发出来就能定位
+diag_report() {
+    echo "shizuku兼容 · 诊断"
+    echo "时间：$(date '+%m-%d %H:%M:%S')"
+    echo "机型：$(getprop ro.product.brand) $(getprop ro.product.model)"
+    echo "系统：Android $(getprop ro.build.version.release)（SDK $(getprop ro.build.version.sdk)）"
+    echo "ABI：$(getprop ro.product.cpu.abi) / $(getprop ro.product.cpu.abilist)"
+    echo "SELinux：$(getenforce 2>/dev/null || echo 未知)"
+    echo "uid：$(id -u 2>/dev/null)"
+    echo "模块目录：$MODDIR"
+    if [ -f "$SHIZUKU_APK_FILE" ]; then
+        echo "内置 APK：存在，$(apk_bytes "$SHIZUKU_APK_FILE") 字节"
+    else
+        echo "内置 APK：缺失（$SHIZUKU_APK_FILE）"
+    fi
+
+    apk=$(shizuku_apk_path)
+    if [ -n "$apk" ]; then
+        echo "Shizuku 包：已安装 -> $apk"
+        libdir=$(shizuku_libdir "$apk")
+        if [ -f "$libdir/libshizuku.so" ]; then
+            echo "启动器：$libdir/libshizuku.so 存在"
+        else
+            echo "启动器：$libdir/libshizuku.so 缺失"
+        fi
+    else
+        echo "Shizuku 包：未安装（pm path 为空）"
+    fi
+
+    echo "服务进程：$(pidof shizuku_server 2>/dev/null || echo 无)"
+    echo "开关：boot_start=$(get_flag boot_start 1) keep_alive=$(get_flag keep_alive 1)"
+    echo "----- 最近日志 -----"
+    tail -n 20 "$LOG_FILE" 2>/dev/null
 }
 
 # 供 WebUI 调用的 JSON 状态输出（dex 不可用时降级）

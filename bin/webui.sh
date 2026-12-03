@@ -127,6 +127,26 @@ case "$cmd" in
             "$(get_flag boot_start 1)" "$(get_flag keep_alive 1)" "$apk" "$inst" "$SHIZUKU_BUNDLED_VER"
         ;;
 
+    # 诊断：把环境、APK、包状态、启动器和最近日志一次打印出来
+    diag)
+        ensure_dirs
+        diag_report
+        ;;
+
+    # 一键修复：强制重装内置 Shizuku，再拉起服务
+    repair)
+        ensure_dirs
+        rm -rf "$DATA_DIR/install.lock" 2>/dev/null
+        log "WebUI 触发一键修复"
+        echo "== 重新安装内置 Shizuku =="
+        install_shizuku_apk 1
+        echo
+        echo "== 启动 Shizuku =="
+        restart_shizuku
+        echo
+        diag_report
+        ;;
+
     # 重启 Shizuku 服务，让授权立刻同步
     restart-shizuku)
         restart_shizuku

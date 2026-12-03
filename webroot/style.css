@@ -633,3 +633,52 @@ body {
 }
 
 .sheet-actions .pill { flex: 1; padding: 12px; }
+
+/* ------------------------------------------------------------ 动效 */
+
+@keyframes sh-fade-up {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: none; }
+}
+
+@keyframes sh-fade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wrap > * { animation: sh-fade-up .38s cubic-bezier(.2, .7, .25, 1) both; }
+  .wrap > *:nth-child(1) { animation-delay: .01s; }
+  .wrap > *:nth-child(2) { animation-delay: .04s; }
+  .wrap > *:nth-child(3) { animation-delay: .07s; }
+  .wrap > *:nth-child(4) { animation-delay: .10s; }
+  .wrap > *:nth-child(5) { animation-delay: .13s; }
+  .wrap > *:nth-child(6) { animation-delay: .16s; }
+  .wrap > *:nth-child(7) { animation-delay: .19s; }
+  .wrap > *:nth-child(n+8) { animation-delay: .22s; }
+
+  .card { transition: transform .2s ease, background .2s ease; }
+  .card:hover { transform: translateY(-1px); }
+
+  .app { animation: sh-fade-up .3s both; }
+  .app:nth-child(1) { animation-delay: .02s; }
+  .app:nth-child(2) { animation-delay: .04s; }
+  .app:nth-child(3) { animation-delay: .06s; }
+  .app:nth-child(4) { animation-delay: .08s; }
+  .app:nth-child(5) { animation-delay: .10s; }
+  .app:nth-child(6) { animation-delay: .12s; }
+  .app:nth-child(n+7) { animation-delay: .14s; }
+  .app:active { transform: scale(.994); }
+
+  .overlay { animation: sh-fade .18s ease both; }
+  .donate-bar { animation: sh-fade .45s ease both; }
+  .pill.filled { box-shadow: 0 0 0 0 rgba(168, 199, 250, .35); }
+  .pill.filled:active { box-shadow: 0 0 0 6px rgba(168, 199, 250, .12); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .001ms !important;
+    transition-duration: .001ms !important;
+  }
+}

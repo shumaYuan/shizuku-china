@@ -585,7 +585,8 @@
             var msg = (r.stdout || '').trim() || (r.errno === 0 ? '已重启' : '重启失败');
             if (S.data) S.data.pendingSync = 0;
             renderPending();
-            sheet({ title: '重启结果', text: msg, hideCancel: true, okText: '知道了' });
+            if (r.errno !== 0) msg += '\n\n点下面「诊断 / 一键修复」可以看具体原因。';
+            sheet({ title: r.errno === 0 ? '重启结果' : '启动失败', text: msg, hideCancel: true, okText: '知道了' });
             setTimeout(function () { load(false); }, 1200);
           }).catch(function (err) {
             toast('重启失败：' + (err.message || err));
@@ -659,6 +660,49 @@
     });
   }
 
+  /* 诊断 / 修复：手机上出问题时先点这里 */
+  function bindDiag() {
+    var btn = $('#btnDiag');
+    if (!btn) return;
+
+    btn.addEventListener('click', function () {
+      toast('正在收集诊断信息…');
+      sh('diag').then(function (r) {
+        var text = (r.stdout || '').trim() || (r.stderr || '').trim() || '没有输出';
+        sheet({
+          title: '诊断信息',
+          text: text,
+          cancelText: '关闭',
+          okText: '一键修复',
+          onOk: function () { askRepair(); }
+        });
+      }).catch(function (err) {
+        toast('诊断失败：' + (err.message || err));
+      });
+    });
+
+    function askRepair() {
+      sheet({
+        title: '一键修复？',
+        text: '会强制重装内置 Shizuku，再重新启动服务。过程中不会动你的应用数据和授权名单。',
+        okText: '开始修复',
+        onOk: function () {
+          toast('正在修复，约 10 秒…');
+          btn.disabled = true;
+          sh('repair').then(function (r) {
+            var text = (r.stdout || '').trim() || (r.stderr || '').trim() || '没有输出';
+            sheet({ title: '修复结果', text: text, hideCancel: true, okText: '知道了' });
+            setTimeout(function () { load(true); }, 800);
+          }).catch(function (err) {
+            sheet({ title: '修复失败', text: String(err && err.message || err), hideCancel: true, okText: '知道了' });
+          }).then(function () {
+            btn.disabled = false;
+          });
+        }
+      });
+    }
+  }
+
   function donateHtml() {
     var items = config().donate || [];
     var html = '<div class="qr-pop">';
@@ -679,9 +723,7 @@
       cancelText: '取消',
       okText: '不再提示',
       onOk: function () {
-        sh('donate never').then(function () {
-          toast('以后不再弹这个窗口');
-        }).catch(function () { /* 忽略 */ });
+        sh('donate never').catch(function () { /* 忽略 */ });
       }
     });
   }
@@ -711,6 +753,7 @@
     }
 
     bindSource();
+    bindDiag();
     bindDonate();
 
     if (!window.ksu || typeof ksu.exec !== 'function') {
