@@ -304,6 +304,21 @@
 
   /* ---------------------------------------------------------- 数据 */
 
+  /* 上次的状态先垫上，打开页面立刻有内容，不用盯黑屏 */
+  function readCache() {
+    try {
+      var raw = localStorage.getItem('szc_state');
+      if (!raw) return null;
+      var box = JSON.parse(raw);
+      if (!box || !box.t || Date.now() - box.t > 300000) return null;
+      return parseJson(box.j);
+    } catch (e) { return null; }
+  }
+
+  function writeCache(text) {
+    try { localStorage.setItem('szc_state', JSON.stringify({ t: Date.now(), j: text })); } catch (e) {}
+  }
+
   function load(force) {
     if (S.busy) return Promise.resolve();
     S.busy = true;
@@ -313,6 +328,7 @@
       var json = parseJson(r.stdout);
       if (!json) throw new Error(r.stderr || '模块没有返回数据');
       S.data = json;
+      if (!force) writeCache(r.stdout);
       render();
     }).catch(function (e) {
       renderError(e && e.message ? e.message : String(e));
@@ -555,7 +571,7 @@
     });
 
     $('#btnRefresh').addEventListener('click', function () {
-      toast('正在重新扫描…');
+      toast('正在重新扫描应用…');
       load(true).then(function () { toast('列表已刷新'); });
     });
 
@@ -566,7 +582,7 @@
         if (r.errno !== 0) throw new Error(r.stderr || '执行失败');
         return load(false);
       }).then(function () {
-        toast('已按当前名单补齐授权');
+        toast('已按名单补齐授权，稍等一下生效');
       }).catch(function (err) {
         toast('执行失败：' + (err.message || err));
       }).then(function () {
@@ -771,8 +787,11 @@
     loadFlags();
     bindList();
     bindTools();
-    load(false);
-    autoDonate();
+
+    var cached = readCache();
+    if (cached) { S.data = cached; render(); }
+
+    load(false).then(function () { autoDonate(); });
   }
 
   if (document.readyState === 'loading') {

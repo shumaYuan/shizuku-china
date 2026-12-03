@@ -35,12 +35,12 @@ case "$cmd" in
                     set_flag "$key" "$val"
                 fi
                 if [ "$key" = "enabled" ] && [ "$val" = "1" ]; then
-                    apply_all
+                    # 授权是慢活（每个应用一次 pm grant），丢后台，别卡住按钮
+                    background apply_all
                 fi
-                if [ "$key" = "hide_icon" ] && [ "$val" = "1" ]; then
-                    hide_shizuku_icon
+                if [ "$key" = "hide_icon" ]; then
+                    if [ "$val" = "1" ]; then hide_shizuku_icon; else show_shizuku_icon; fi
                 fi
-                invalidate_state
                 echo "ok"
                 ;;
             *)
@@ -77,7 +77,6 @@ case "$cmd" in
         if [ "$old" != "$val" ] && shizuku_running; then
             set_flag pending_sync 1
         fi
-        invalidate_state
         echo "ok"
         ;;
 
@@ -90,30 +89,28 @@ case "$cmd" in
         esac
 
         ensure_dirs
-        list_pkgs | while IFS= read -r pkg; do
-            is_valid_pkg "$pkg" || continue
-            set_app_state "$pkg" "$val"
-            if shizuku_installed; then
-                if [ "$val" = "1" ]; then
-                    grant_pkg "$pkg"
-                else
-                    revoke_pkg "$pkg"
+        set_all_bg() {
+            list_pkgs | while IFS= read -r pkg; do
+                is_valid_pkg "$pkg" || continue
+                set_app_state "$pkg" "$1"
+                if shizuku_installed; then
+                    if [ "$1" = "1" ]; then grant_pkg "$pkg"; else revoke_pkg "$pkg"; fi
                 fi
-            fi
-        done
-        [ "$val" = "1" ] && [ "$(get_flag restart_app 0)" = "1" ] && list_pkgs | while IFS= read -r pkg; do
-            is_valid_pkg "$pkg" && restart_pkg "$pkg"
-        done
-        shizuku_running && set_flag pending_sync 1
-        invalidate_state
+            done
+            [ "$1" = "1" ] && [ "$(get_flag restart_app 0)" = "1" ] && list_pkgs | while IFS= read -r pkg; do
+                is_valid_pkg "$pkg" && restart_pkg "$pkg"
+            done
+            shizuku_running && set_flag pending_sync 1
+            invalidate_state
+        }
+        background set_all_bg "$val"
         echo "ok"
         ;;
 
     # 立即重新校验一遍授权
     apply)
         ensure_dirs
-        apply_all
-        invalidate_state
+        background apply_all
         echo "ok"
         ;;
 
@@ -158,8 +155,9 @@ case "$cmd" in
 
     # 重启 Shizuku 服务，让授权立刻同步
     restart-shizuku)
-        restart_shizuku
-        invalidate_state
+        # 启动要依次试多个启动器，可能十几秒，不能卡住前端
+        background restart_shizuku
+        echo "已发送启动指令"
         ;;
 
     # 赞赏码弹窗：hit 每次进页面调用一次；never 表示以后不再弹

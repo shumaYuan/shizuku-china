@@ -159,7 +159,14 @@ list_pkgs_shell() {
 # 第三来源：系统里的 packages.xml，权限声明在这里是全量的，
 # 也不受 dumpsys 输出格式变化影响
 list_pkgs_xml() {
-    [ -r /data/system/packages.xml ] || return 1
+    src=/data/system/packages.xml
+    [ -r "$src" ] || return 1
+    cache="$DATA_DIR/pkgs.cache"
+    # packages.xml 有几 MB，awk 一遍要几百毫秒；文件没变就直接用上次结果
+    if [ -s "$cache" ] && [ "$cache" -nt "$src" ] 2>/dev/null; then
+        cat "$cache"
+        return 0
+    fi
     awk -v perm="$PERM" -v self="$SHIZUKU_PKG" '
         /<package name="/ {
             pkg = $0
@@ -167,7 +174,7 @@ list_pkgs_xml() {
             sub(/".*/, "", pkg)
         }
         index($0, perm) > 0 && pkg != "" && pkg != self { print pkg }
-    ' /data/system/packages.xml | sort -u
+    ' "$src" | sort -u > "$cache.tmp" 2>/dev/null && mv -f "$cache.tmp" "$cache" && cat "$cache"
 }
 
 # 多来源取并集：任何一个来源漏掉的应用都会被补回来
@@ -353,11 +360,38 @@ _pm_install_skipverify() {
 # 只关掉桌面的启动入口，包本身和它的 ContentProvider 必须留着：
 # 客户端应用是靠 Shizuku 包里的 provider 拿到服务 binder 的，包删了谁都连不上
 hide_shizuku_icon() {
-    [ "$(get_flag hide_icon 1)" = "1" ] || return 0
+    [ "$(get_flag hide_icon 0)" = "1" ] || return 0
     act=$(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$SHIZUKU_PKG" 2>/dev/null | tail -n 1)
     case "$act" in
-        */*) pm disable --user 0 "$act" >/dev/null 2>&1 && log "已隐藏 Shizuku 桌面图标：$act" ;;
+        */*)
+            echo "$act" > "$STATE_DIR/hidden_activity" 2>/dev/null
+            pm disable --user 0 "$act" >/dev/null 2>&1 && log "已隐藏 Shizuku 桌面图标：$act"
+            ;;
     esac
+    return 0
+}
+
+# 把慢活丢到后台，WebUI 立即返回，按钮不再等十几秒
+background() {
+    ( "$@" >/dev/null 2>&1 </dev/null & )
+    return 0
+}
+
+# 需要图标回来时把启动入口重新打开
+show_shizuku_icon() {
+    [ "$(get_flag hide_icon 0)" = "1" ] && return 0
+    # 之前隐藏过就按记录恢复
+    act=$(cat "$STATE_DIR/hidden_activity" 2>/dev/null | tr -d ' \r\n')
+    if [ -n "$act" ]; then
+        pm enable --user 0 "$act" >/dev/null 2>&1 && log "已恢复 Shizuku 图标：$act"
+        rm -f "$STATE_DIR/hidden_activity" 2>/dev/null
+        return 0
+    fi
+    # 没有记录：把所有 Activity 组件都 enable 一遍（不会影响 provider 和权限）
+    dumpsys package "$SHIZUKU_PKG" 2>/dev/null | grep -o "$SHIZUKU_PKG/[A-Za-z0-9_.]*" | sort -u \
+        | while IFS= read -r c; do
+            case "$c" in *Activity*) pm enable --user 0 "$c" >/dev/null 2>&1 ;; esac
+        done
     return 0
 }
 
@@ -402,14 +436,14 @@ install_shizuku_apk() {
 # 没装 Shizuku 就用模块内置的官方 APK 装上
 ensure_shizuku() {
     if shizuku_installed; then
-        hide_shizuku_icon
+        show_shizuku_icon
         return 0
     fi
 
     # 并发保护：service.sh / boot-completed.sh / 守护进程可能同时想装
     if mkdir "$DATA_DIR/install.lock" 2>/dev/null; then
         install_shizuku_apk 0
-        hide_shizuku_icon
+        show_shizuku_icon
         rmdir "$DATA_DIR/install.lock" 2>/dev/null
         i=0
         while [ $i -lt 10 ]; do
