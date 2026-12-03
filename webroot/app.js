@@ -79,8 +79,44 @@
     });
   }
 
+  /* 全屏「请稍候」：命令期间盖住页面，结束后回到原来的界面，不重载 DOM */
+  var pendingOps = 0;
+  var maskShownAt = 0;
+  var maskHideTimer = null;
+
+  function maskOn() {
+    pendingOps++;
+    if (pendingOps === 1) {
+      clearTimeout(maskHideTimer);
+      maskShownAt = Date.now();
+      var m = $('#loadingMask');
+      if (m) m.hidden = false;
+    }
+  }
+
+  function maskOff() {
+    if (pendingOps > 0) pendingOps--;
+    if (pendingOps === 0) {
+      var wait = Math.max(0, 320 - (Date.now() - maskShownAt));
+      clearTimeout(maskHideTimer);
+      maskHideTimer = setTimeout(function () {
+        if (pendingOps === 0) {
+          var m = $('#loadingMask');
+          if (m) m.hidden = true;
+        }
+      }, wait);
+    }
+  }
+
   function sh(args) {
-    return exec('sh ' + S.moddir + '/bin/webui.sh ' + args);
+    maskOn();
+    return exec('sh ' + S.moddir + '/bin/webui.sh ' + args).then(function (r) {
+      maskOff();
+      return r;
+    }, function (e) {
+      maskOff();
+      throw e;
+    });
   }
 
   function parseJson(text) {

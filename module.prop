@@ -1,6 +1,6 @@
 id=shizuku_compat
 name=shizuku兼容
-version=v2.0.9
-versionCode=29
+version=v2.1.0
+versionCode=30
 author=爱慕杰
 description=模块自带 Shizuku，开机自动安装并以 root 启动，被关掉自动拉起；按名单给应用授予 Shizuku 权限，默认同意，逐应用开关，无需自己安装或打开 Shizuku

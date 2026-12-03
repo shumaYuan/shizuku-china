@@ -685,3 +685,47 @@ body {
 
 /* 顶部启动按钮：服务没跑时第一眼就能点到 */
 .top-actions { margin: 14px 0 2px; }
+
+
+/* 全屏等待层：执行命令期间盖住页面，完成后原位返回，不重载 DOM */
+.loading-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.82);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+.loading-mask[hidden] { display: none; }
+.loading-box { text-align: center; }
+.loading-text {
+  font-size: 15px;
+  color: rgba(255, 255, 255, 0.72);
+  letter-spacing: 1px;
+}
+.loading-dots {
+  margin-top: 14px;
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+}
+.loading-dots i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #a8c7fa;
+  opacity: 0.2;
+  animation: dotPulse 1.1s infinite ease-in-out;
+}
+.loading-dots i:nth-child(2) { animation-delay: 0.18s; }
+.loading-dots i:nth-child(3) { animation-delay: 0.36s; }
+@keyframes dotPulse {
+  0%, 70%, 100% { opacity: 0.2; transform: scale(0.85); }
+  35% { opacity: 1; transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading-dots i { animation: none; opacity: 0.8; }
+}
