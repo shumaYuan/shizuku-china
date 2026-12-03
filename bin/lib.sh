@@ -131,17 +131,15 @@ shizuku_installed() {
     [ -n "$(pm path "$SHIZUKU_PKG" 2>/dev/null)" ]
 }
 
-# 找出所有声明了 Shizuku 权限的应用包名
-list_pkgs() {
-    if dex_ready; then
-        out=$(probe pkgs)
-        if [ -n "$out" ]; then
-            printf '%s\n' "$out"
-            return 0
-        fi
-        log "probe 不可用，改用 dumpsys"
-    fi
+# 探针：声明了 Shizuku 权限的应用（受包可见性影响，可能少）
+list_pkgs_dex() {
+    dex_ready || return 1
+    out=$(probe pkgs)
+    [ -n "$out" ] && printf '%s\n' "$out"
+}
 
+# 兜底：直接从 dumpsys package 全量扫，不受包可见性限制
+list_pkgs_shell() {
     dumpsys package 2>/dev/null | awk -v perm="$PERM" '
         /^[^ \t]/ { if ($0 != "Packages:") stop = 1 }
         stop { next }
@@ -158,22 +156,50 @@ list_pkgs() {
     '
 }
 
+# 两个来源取并集：探针可能因为包可见性漏掉应用，dumpsys 是全量的
+list_pkgs() {
+    {
+        list_pkgs_dex 2>/dev/null
+        list_pkgs_shell 2>/dev/null
+    } | sed '/^[[:space:]]*$/d' | sort -u
+}
+
+# 系统里所有用户（含分身/工作资料）
+user_ids() {
+    ids=$(pm list users 2>/dev/null | sed -n 's/.*UserInfo{\([0-9][0-9]*\):.*/\1/p' | tr '\n' ' ')
+    if [ -n "$ids" ]; then
+        echo "$ids"
+    else
+        echo 0
+    fi
+}
+
 # ------------------------------------------------------------ 授权
 
 grant_pkg() {
-    # $1 = 包名
-    if out=$(pm grant --user 0 "$1" "$PERM" 2>&1); then
-        return 0
-    fi
-    log "grant 失败 $1: $out"
+    # $1 = 包名；对每个用户都授一次（分身 / 工作资料里的同名应用也能覆盖）
+    ok=1
+    last=""
+    for u in $(user_ids); do
+        if last=$(pm grant --user "$u" "$1" "$PERM" 2>&1); then
+            ok=0
+        fi
+    done
+    [ "$ok" = "0" ] && return 0
+    log "grant 失败 $1: $last"
     return 1
 }
 
 revoke_pkg() {
-    if out=$(pm revoke --user 0 "$1" "$PERM" 2>&1); then
-        return 0
-    fi
-    log "revoke 失败 $1: $out"
+    ok=1
+    last=""
+    for u in $(user_ids); do
+        if last=$(pm revoke --user "$u" "$1" "$PERM" 2>&1); then
+            ok=0
+        fi
+    done
+    [ "$ok" = "0" ] && return 0
+    log "revoke 失败 $1: $last"
     return 1
 }
 
@@ -481,9 +507,38 @@ diag_report() {
     fi
 
     echo "服务进程：$(pidof shizuku_server 2>/dev/null || echo 无)"
+    echo "用户：$(user_ids)"
+    echo "探针识别：$(list_pkgs_dex 2>/dev/null | wc -l | tr -d ' ') 个"
+    echo "dumpsys 识别：$(list_pkgs_shell 2>/dev/null | wc -l | tr -d ' ') 个"
     echo "开关：boot_start=$(get_flag boot_start 1) keep_alive=$(get_flag keep_alive 1)"
     echo "----- 最近日志 -----"
     tail -n 20 "$LOG_FILE" 2>/dev/null
+}
+
+# 把 dumpsys 扫到、但 dex 没返回的应用补进 state JSON
+merge_missing_apps() {
+    tmp=$1
+    grep -o '"pkg":"[^"]*"' "$tmp" 2>/dev/null | sed 's/^"pkg":"//; s/"$//' | sort -u > "$tmp.have" 2>/dev/null
+    [ -s "$tmp.have" ] || { rm -f "$tmp.have"; return 0; }
+
+    list_pkgs_shell 2>/dev/null | sed '/^[[:space:]]*$/d' | sort -u \
+        | grep -Fxv -f "$tmp.have" > "$tmp.miss" 2>/dev/null
+    [ -s "$tmp.miss" ] || { rm -f "$tmp.have" "$tmp.miss"; return 0; }
+
+    size=$(wc -c < "$tmp" | tr -d ' \r\n')
+    head -c $((size - 2)) "$tmp" > "$tmp.new" 2>/dev/null || { rm -f "$tmp.have" "$tmp.miss" "$tmp.new"; return 0; }
+
+    while IFS= read -r p; do
+        is_valid_pkg "$p" || continue
+        sel=$(app_state "$p")
+        case "$sel" in 0|1) ;; *) sel=-1 ;; esac
+        printf ',{"pkg":"%s","label":"%s","uid":0,"sys":0,"granted":-1,"selected":%s,"icon":""}' "$p" "$p" "$sel" >> "$tmp.new"
+        log "state 补入应用：$p"
+    done < "$tmp.miss"
+
+    printf ']}' >> "$tmp.new"
+    mv -f "$tmp.new" "$tmp"
+    rm -f "$tmp.have" "$tmp.miss"
 }
 
 # 供 WebUI 调用的 JSON 状态输出（dex 不可用时降级）
@@ -497,6 +552,7 @@ build_state() {
         probe state "$DATA_DIR" > "$tmp" 2>/dev/null
         # 末尾必须是 }，否则说明 dex 中途挂了，输出不完整，走降级
         if [ -s "$tmp" ] && [ "$(tail -c 1 "$tmp" 2>/dev/null)" = "}" ]; then
+            merge_missing_apps "$tmp"
             cat "$tmp"
             rm -f "$tmp"
             return 0
