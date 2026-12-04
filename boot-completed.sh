@@ -12,6 +12,9 @@ ensure_dirs
 # 1. 没装 Shizuku 就先装上模块自带的那份
 ensure_shizuku
 
+# 1.1 桌面版控制台（和 WebUI 同一套页面）
+install_companion_app
+
 # 2. 先把权限写好，Shizuku 启动时会直接读到"已授权"
 apply_all
 

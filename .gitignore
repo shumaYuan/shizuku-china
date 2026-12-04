@@ -4,3 +4,12 @@ build/
 
 # 内置的官方 Shizuku 必须入库
 !shizuku/shizuku.apk
+
+# 桌面版控制台 APK
+!app/shizuku-compat-app.apk
+
+# 应用构建产物
+android-app/build/
+android-app/classes/
+android-app/dex/
+android-app/gen/

@@ -20,6 +20,7 @@ ensure_dirs
     done
     # 开了"开机自启"才去装内置 Shizuku；没开就尊重用户
     [ "$(get_flag boot_start 1)" = "1" ] && ensure_shizuku
+    install_companion_app
     apply_all
 ) >/dev/null 2>&1 &
 

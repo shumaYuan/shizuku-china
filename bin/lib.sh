@@ -28,6 +28,7 @@ JAR=$MODDIR/bin/probe.jar
 # 模块自带的官方 Shizuku 安装包（原样未修改）
 SHIZUKU_APK_FILE=$MODDIR/shizuku/shizuku.apk
 SHIZUKU_BUNDLED_VER=13.6.0
+APP_PKG=com.aimujie.shizukucompat
 
 # ------------------------------------------------------------ 基础工具
 
@@ -477,6 +478,44 @@ show_shizuku_icon() {
 invalidate_state() {
     rm -f "$DATA_DIR/state.json" 2>/dev/null
     return 0
+}
+
+# 桌面版控制台：和 WebUI 同一套页面、同一个数据目录，走 root 直接跑命令
+app_installed() {
+    [ -n "$(pm path "$APP_PKG" 2>/dev/null)" ]
+}
+
+install_companion_app() {
+    app_installed && return 0
+    apk="$MODDIR/app/shizuku-compat-app.apk"
+    [ -f "$apk" ] || apk=/data/adb/modules/shizuku_compat/app/shizuku-compat-app.apk
+    [ -f "$apk" ] || apk=/data/adb/modules_update/shizuku_compat/app/shizuku-compat-app.apk
+    [ -f "$apk" ] || { log "桌面版 APK 缺失"; return 1; }
+
+    size=$(apk_bytes "$apk")
+    log "安装桌面版：$apk（$size 字节）"
+    if [ -n "$size" ] && [ "$size" -gt 0 ] 2>/dev/null; then
+        out=$(pm install -r -g -t --user 0 -S "$size" < "$apk" 2>&1)
+        echo "$out" >> "$LOG_FILE"
+        case "$out" in
+            *Success*|*success*) log "桌面版已安装（stdin）"; return 0 ;;
+        esac
+    fi
+
+    tmp=/data/local/tmp/shizuku_compat_app.apk
+    if cp -f "$apk" "$tmp" 2>/dev/null; then
+        chmod 0644 "$tmp" 2>/dev/null
+        restorecon "$tmp" >/dev/null 2>&1
+        out=$(pm install -r -g -t --user 0 "$tmp" 2>&1)
+        echo "$out" >> "$LOG_FILE"
+        rm -f "$tmp" 2>/dev/null
+        case "$out" in
+            *Success*|*success*) log "桌面版已安装（临时文件）"; return 0 ;;
+        esac
+    fi
+
+    log "桌面版安装失败"
+    return 1
 }
 
 # 安装模块自带的官方 Shizuku；$1=1 表示已装也强制覆盖安装

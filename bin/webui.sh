@@ -144,6 +144,7 @@ case "$cmd" in
         log "WebUI 触发一键修复"
         echo "== 重新安装内置 Shizuku =="
         install_shizuku_apk 1
+        install_companion_app
         hide_shizuku_icon
         invalidate_state
         echo

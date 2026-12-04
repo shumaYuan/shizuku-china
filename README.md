@@ -54,7 +54,7 @@ Shizuku 只在**启动时**读取一次权限状态并缓存在内存里（源�
 
 ## 二、安装
 
-- **KernelSU**：管理器 → 模块 → 从本地安装 → 选择 `shizuku-compat-v2.1.0.zip` → 重启手机。
+- **KernelSU**：管理器 → 模块 → 从本地安装 → 选择 `shizuku-compat-v2.1.5.zip` → 重启手机。
 - **不需要另外安装 Shizuku**：模块自带，第一次开机会自动装好并启动。
 - **Magisk 20.4+**：同样可以直接刷入（自带 `update-binary`）。
 - 安装只需要 KernelSU 的 root 权限，模块脚本全部以 root 执行，**用临时 root 会话也可以**。
@@ -201,6 +201,12 @@ A：`/data/adb/shizuku_compat/module.log`，WebUI 右上角 ≡ 也能直接看�
 ---
 
 ## 六、更新日志
+
+**v2.1.5**
+
+- 新增**桌面版控制台**：模块内置一个 13 KB 的应用（`app/shizuku-compat-app.apk`），刷入后自动装到桌面，点开就是和 WebUI 一模一样的页面。
+- 桌面版不依赖 Shizuku：它直接向 KernelSU 要 root，再跑模块里的 `webui.sh`，和模块 WebUI 共用同一个数据目录，两边状态天然同步。
+- 桌面版首次打开会弹一次 root 授权，允许后就能用；页面先复制到应用私有目录再加载，不受 `/data/adb` 权限限制。
 
 **v2.1.0**
 
