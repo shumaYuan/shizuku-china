@@ -729,3 +729,12 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .loading-dots i { animation: none; opacity: 0.8; }
 }
+
+
+/* 了解 Shizuku：两个并排按钮 */
+.about-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+}
+.about-actions .pill { flex: 1 1 0; min-width: 0; }

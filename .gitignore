@@ -13,3 +13,6 @@ android-app/build/
 android-app/classes/
 android-app/dex/
 android-app/gen/
+
+# 构建工具不入库
+android-app/tools/

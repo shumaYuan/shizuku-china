@@ -690,6 +690,46 @@
       });
   }
 
+  /* 了解 Shizuku：源码 / 下载（下载按钮走 root 直接装到桌面） */
+  function bindAboutShizuku() {
+    var btn = $('#btnAboutShizuku');
+    if (!btn) return;
+
+    btn.addEventListener('click', function () {
+      sheet({
+        title: '了解 Shizuku',
+        html: '<p>Shizuku 是 Rikka 开源的权限管理服务。<br>本模块内置官方 13.6.0 原包，无需你自己安装或打开。</p>' +
+          '<div class="about-actions">' +
+          '<button class="pill tonal" id="btnShizukuSrc">获取 Shizuku 源代码</button>' +
+          '<button class="pill filled" id="btnShizukuInstall">下载 Shizuku</button>' +
+          '</div>',
+        cancelText: '关闭',
+        hideOk: true
+      });
+
+      var src = $('#btnShizukuSrc');
+      if (src) src.addEventListener('click', function () {
+        openBrowser('https://github.com/RikkaApps/Shizuku').catch(function () {
+          toast('没能打开浏览器，地址：https://github.com/RikkaApps/Shizuku');
+        });
+      });
+
+      var inst = $('#btnShizukuInstall');
+      if (inst) inst.addEventListener('click', function () {
+        inst.disabled = true;
+        toast('正在用 root 安装 Shizuku…');
+        sh('install-shizuku').then(function (r) {
+          var text = (r.stdout || '').trim() || (r.errno === 0 ? '已安装' : '安装失败');
+          $('#overlay').hidden = true;
+          sheet({ title: r.errno === 0 ? '已安装' : '安装失败', text: text, hideCancel: true, okText: '知道了' });
+          load(false);
+        }).catch(function (e) {
+          toast('安装失败：' + (e.message || e));
+        }).then(function () { inst.disabled = false; });
+      });
+    });
+  }
+
   function bindSource() {
     var btn = $('#btnSource');
     if (!btn) return;
@@ -806,6 +846,7 @@
 
     bindSource();
     bindDiag();
+    bindAboutShizuku();
     bindDonate();
 
     if (!window.ksu || typeof ksu.exec !== 'function') {

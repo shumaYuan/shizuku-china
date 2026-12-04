@@ -154,6 +154,19 @@ case "$cmd" in
         diag_report
         ;;
 
+    # 下载 Shizuku：用 root 装模块内置的官方包，装完把桌面入口放出来
+    install-shizuku)
+        ensure_dirs
+        set_flag hide_icon 0
+        if install_shizuku_apk 1; then
+            show_shizuku_icon
+            echo "已安装 Shizuku，桌面上可以看到"
+        else
+            echo "安装失败，点「诊断 / 一键修复」看具体原因"
+        fi
+        invalidate_state
+        ;;
+
     # 重启 Shizuku 服务，让授权立刻同步
     restart-shizuku)
         # 启动要依次试多个启动器，可能十几秒，不能卡住前端
