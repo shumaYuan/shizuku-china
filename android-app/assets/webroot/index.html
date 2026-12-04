@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>shizuku兼容</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="wrap">
+
+  <button class="donate-bar" id="btnDonateBar">赞赏码</button>
+
+  <header class="bar">
+    <h1>shizuku兼容</h1>
+    <div class="bar-actions">
+      <button class="icon-btn" id="btnRefresh" aria-label="刷新">↻</button>
+      <button class="icon-btn" id="btnLog" aria-label="日志">≡</button>
+    </div>
+  </header>
+  <p class="bar-sub">
+    <span>爱慕杰</span>
+    <span class="dot">·</span>
+    <span id="chipVer">v1.0.0</span>
+    <span class="dot">·</span>
+    <span id="chipMode">连接中</span>
+  </p>
+
+  <div class="notice" id="notice" hidden></div>
+
+  <div class="syncbar" id="syncBar" hidden>
+    <span>有改动需要重启 Shizuku 才能生效</span>
+    <button id="btnSync">立即重启</button>
+  </div>
+
+  <div class="cards">
+    <div class="card status-card">
+      <div class="ava" id="avaService">✓</div>
+      <div class="card-main">
+        <div class="card-title" id="stService">正在检测 Shizuku</div>
+        <div class="card-sub" id="stServiceSub">请稍候</div>
+      </div>
+    </div>
+
+    <div class="card status-card">
+      <div class="ava" id="avaGranted">◎</div>
+      <div class="card-main">
+        <div class="card-title" id="stGranted">已授权 0 / 0 个应用</div>
+        <div class="card-sub" id="stGrantedSub">下面每个应用都有独立开关</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="actions top-actions">
+    <button class="pill filled" id="btnRestart">启动 Shizuku</button>
+    <button class="pill tonal" id="btnApply">立即授权</button>
+  </div>
+
+  <div class="section-title">自动授权</div>
+
+  <div class="card list">
+    <div class="row">
+      <div class="row-main">
+        <div class="row-title">启用自动授权</div>
+        <div class="row-desc">按下面的名单自动授予 Shizuku 权限</div>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="swEnabled">
+        <i></i>
+      </label>
+    </div>
+    <div class="row">
+      <div class="row-main">
+        <div class="row-title">新应用默认同意</div>
+        <div class="row-desc">没单独设置过的应用，自动加入名单并授权</div>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="swAutoNew">
+        <i></i>
+      </label>
+    </div>
+    <div class="row">
+      <div class="row-main">
+        <div class="row-title">授权后重启目标应用</div>
+        <div class="row-desc">让应用重连 Shizuku，权限立即生效</div>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="swRestart">
+        <i></i>
+      </label>
+    </div>
+    <div class="row">
+      <div class="row-main">
+        <div class="row-title">改动后自动重启 Shizuku</div>
+        <div class="row-desc">Shizuku 只在启动时读权限，重启后才会同步</div>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="swAutoSync">
+        <i></i>
+      </label>
+    </div>
+    <div class="row">
+      <div class="row-main">
+        <div class="row-title">开机自动启动 Shizuku</div>
+        <div class="row-desc">模块自带 Shizuku，开机自动装好并拉起</div>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="swBoot">
+        <i></i>
+      </label>
+    </div>
+    <div class="row">
+      <div class="row-main">
+        <div class="row-title">常驻保活</div>
+        <div class="row-desc">Shizuku 被关掉或被系统杀掉，自动拉回来</div>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="swKeep">
+        <i></i>
+      </label>
+    </div>
+  </div>
+
+  <div class="section-title row-between">
+    <span>应用 <span class="count" id="appCount">0</span></span>
+    <button class="mini" id="btnAll">全选</button>
+  </div>
+
+  <div class="card list" id="appCard">
+    <div id="appList">
+      <div class="skeleton"></div>
+      <div class="skeleton"></div>
+      <div class="skeleton"></div>
+    </div>
+  </div>
+
+  <button class="pill ghost wide" id="btnSource">
+    <span>如何了解开发该模块</span><span class="arrow">↗</span>
+  </button>
+  <button class="pill ghost wide" id="btnDiag">
+    <span>诊断 / 一键修复</span><span class="arrow">⚙</span>
+  </button>
+
+  <footer class="foot">
+    <p>通过 KernelSU 的 root 权限，直接给应用授予
+      <code>moe.shizuku.manager.permission.API_V23</code>，和 Shizuku 自己授权时做的是同一件事。</p>
+    <p class="dim">作者：爱慕杰 · 数据目录 /data/adb/shizuku_compat</p>
+  </footer>
+
+</div>
+
+<div class="loading-mask" id="loadingMask" hidden>
+  <div class="loading-box">
+    <div class="loading-text">请稍候</div>
+    <div class="loading-dots"><i></i><i></i><i></i></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div class="overlay" id="overlay" hidden>
+  <div class="sheet">
+    <h3 id="sheetTitle">提示</h3>
+    <div class="sheet-body" id="sheetBody"></div>
+    <div class="sheet-actions">
+      <button class="pill ghost" id="sheetCancel">取消</button>
+      <button class="pill filled" id="sheetOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

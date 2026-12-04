@@ -43,24 +43,8 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "ksu");
 
         setContentView(web);
-        copyWebAndLoad();
-    }
-
-    /* 模块目录是 0700，应用读不到，先复制一份到自己的私有目录再加载 */
-    private void copyWebAndLoad() {
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                final String dst = getFilesDir().getAbsolutePath() + "/web";
-                runRoot("rm -rf '" + dst + "'; cp -r '" + MODDIR + "/webroot' '" + dst + "'");
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        web.loadUrl("file://" + dst + "/index.html");
-                    }
-                });
-            }
-        }).start();
+        // 页面直接打包在 APK 的 assets 里，不用 root 复制、不存在读不到的问题
+        web.loadUrl("file:///android_asset/webroot/index.html");
     }
 
     private String[] runRoot(String cmd) {
