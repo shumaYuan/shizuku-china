@@ -125,10 +125,10 @@ case "$cmd" in
     # 轻量开关状态（不进 dex，用于新增的内置 Shizuku 开关）
     flags)
         ensure_dirs
-        apk=0; [ -f "$SHIZUKU_APK_FILE" ] && apk=1
+        apk=0
         inst=0; shizuku_installed && inst=1
         printf '{"bootStart":%s,"keepAlive":%s,"apk":%s,"installed":%s,"bundled":"%s"}' \
-            "$(get_flag boot_start 1)" "$(get_flag keep_alive 1)" "$apk" "$inst" "$SHIZUKU_BUNDLED_VER"
+            "$(get_flag boot_start 1)" "$(get_flag keep_alive 1)" "$apk" "$inst" ""
         ;;
 
     # 诊断：把环境、APK、包状态、启动器和最近日志一次打印出来
@@ -137,13 +137,13 @@ case "$cmd" in
         diag_report
         ;;
 
-    # 一键修复：强制重装内置 Shizuku，再拉起服务
+    # 一键修复：重新拉起系统里已装的 Shizuku，不装任何东西
     repair)
         ensure_dirs
         rm -rf "$DATA_DIR/install.lock" 2>/dev/null
         log "WebUI 触发一键修复"
-        echo "== 重新安装内置 Shizuku =="
-        install_shizuku_apk 1
+        echo "== 检查系统 Shizuku =="
+        if ! shizuku_installed; then echo "系统里没有安装 Shizuku，请先装官方版"; fi
         install_companion_app
         hide_shizuku_icon
         invalidate_state
@@ -152,21 +152,6 @@ case "$cmd" in
         restart_shizuku
         echo
         diag_report
-        ;;
-
-    # 启用内置 Shizuku：只用模块里的文件拉起服务，不往桌面装东西
-    enable-embedded|install-shizuku)
-        ensure_dirs
-        set_flag hide_icon 1
-        hide_shizuku_icon
-        echo "使用模块内置的 Shizuku 13.6.0 启动服务，桌面不会出现任何图标"
-        restart_shizuku
-        if shizuku_running; then
-            echo "Shizuku 已在运行"
-        else
-            echo "没起来，点「诊断 / 一键修复」看具体原因"
-        fi
-        invalidate_state
         ;;
 
     # 重启 Shizuku 服务，让授权立刻同步

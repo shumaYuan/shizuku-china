@@ -19,7 +19,6 @@ chmod 0755 "$MODPATH"/*.sh 2>/dev/null
 chmod 0755 "$MODPATH"/bin/*.sh 2>/dev/null
 chmod 0644 "$MODPATH/module.prop" 2>/dev/null
 chmod 0644 "$MODPATH/bin/probe.jar" 2>/dev/null
-chmod 0644 "$MODPATH/shizuku/shizuku.apk" 2>/dev/null
 
 ui_print "- 脚本权限已设置"
 

@@ -698,10 +698,10 @@
     btn.addEventListener('click', function () {
       sheet({
         title: '了解 Shizuku',
-        html: '<p>Shizuku 是 Rikka 开源的权限管理服务。<br>官方 13.6.0 原包已经放在模块里，服务直接用模块里的文件启动，桌面不会装任何东西。</p>' +
+        html: '<p>Shizuku 是 Rikka 开源的权限管理服务。<br>模块包里不带任何 APK，只用系统里已经装好的 Shizuku，没装请点右边下载。</p>' +
           '<div class="about-actions">' +
           '<button class="pill tonal" id="btnShizukuSrc">获取 Shizuku 源代码</button>' +
-          '<button class="pill filled" id="btnShizukuInstall">启用内置 Shizuku</button>' +
+          '<button class="pill filled" id="btnShizukuInstall">下载 Shizuku</button>' +
           '</div>' +
           '<p class="dim" style="margin-top:12px">说明：桌面入口全部关闭，但 Shizuku 包本身仍在系统里注册着，第三方应用靠它连接服务，包管理器（MT 等）能看到，这一点无法隐藏。</p>',
         cancelText: '关闭',
@@ -717,16 +717,9 @@
 
       var inst = $('#btnShizukuInstall');
       if (inst) inst.addEventListener('click', function () {
-        inst.disabled = true;
-        toast('正在用模块内置文件启动 Shizuku…');
-        sh('enable-embedded').then(function (r) {
-          var text = (r.stdout || '').trim() || (r.errno === 0 ? '已在运行' : '启动失败');
-          $('#overlay').hidden = true;
-          sheet({ title: r.errno === 0 ? '内置 Shizuku' : '启动失败', text: text, hideCancel: true, okText: '知道了' });
-          load(false);
-        }).catch(function (e) {
-          toast('安装失败：' + (e.message || e));
-        }).then(function () { inst.disabled = false; });
+        openBrowser('https://github.com/RikkaApps/Shizuku/releases/latest').catch(function () {
+          toast('没能打开浏览器，地址：github.com/RikkaApps/Shizuku/releases');
+        });
       });
     });
   }

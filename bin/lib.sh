@@ -26,8 +26,6 @@ SHIZUKU_PKG=moe.shizuku.privileged.api
 JAR=$MODDIR/bin/probe.jar
 
 # 模块自带的官方 Shizuku 安装包（原样未修改）
-SHIZUKU_APK_FILE=$MODDIR/shizuku/shizuku.apk
-SHIZUKU_BUNDLED_VER=13.6.0
 APP_PKG=com.aimujie.shizukucompat
 
 # ------------------------------------------------------------ 基础工具
@@ -530,66 +528,14 @@ install_companion_app() {
     return 1
 }
 
-# 安装模块自带的官方 Shizuku；$1=1 表示已装也强制覆盖安装
-install_shizuku_apk() {
-    force=${1:-0}
-    apk=$SHIZUKU_APK_FILE
-    # 兼容模块还没合并到 modules 的情况
-    [ -f "$apk" ] || apk=/data/adb/modules/shizuku_compat/shizuku/shizuku.apk
-    [ -f "$apk" ] || apk=/data/adb/modules_update/shizuku_compat/shizuku/shizuku.apk
-    [ -f "$apk" ] || { log "内置 APK 缺失：$SHIZUKU_APK_FILE"; return 1; }
-
-    if [ "$force" != "1" ] && shizuku_installed; then
-        return 0
-    fi
-
-    log "安装内置 Shizuku：$apk（$(apk_bytes "$apk") 字节，force=$force）"
-
-    _pm_install_stdin "$apk" && { log "安装成功（stdin）"; return 0; }
-    _pm_install_file "$apk" && { log "安装成功（临时文件）"; return 0; }
-    _pm_install_skipverify "$apk" && { log "安装成功（跳过校验）"; return 0; }
-
-    # Play 版和 GitHub 版签名可能不同，覆盖安装会一直报 UPDATE_INCOMPATIBLE，
-    # 这种情况卸掉旧的再装模块自带的这份
-    if tail -n 40 "$LOG_FILE" 2>/dev/null | grep -qE "UPDATE_INCOMPATIBLE|signatures do not match|INCONSISTENT_CERTIFICATES"; then
-        log "签名不一致，卸载旧包后重装"
-        pm uninstall --user 0 "$SHIZUKU_PKG" >/dev/null 2>&1
-        sleep 1
-        _pm_install_stdin "$apk" && { log "卸载后安装成功"; return 0; }
-    fi
-
-    log "内置 Shizuku 安装失败（三种方式都没成功）"
-    return 1
-}
-
-# 没装 Shizuku 就用模块内置的官方 APK 装上
+# 模块不内置任何 APK：只用系统里已经装好的 Shizuku，没装就提示
 ensure_shizuku() {
-    if shizuku_installed; then
-        sync_shizuku_icon
-        return 0
-    fi
-
-    # 并发保护：service.sh / boot-completed.sh / 守护进程可能同时想装
-    if mkdir "$DATA_DIR/install.lock" 2>/dev/null; then
-        install_shizuku_apk 0
-        sync_shizuku_icon
-        rmdir "$DATA_DIR/install.lock" 2>/dev/null
-        i=0
-        while [ $i -lt 10 ]; do
-            shizuku_installed && return 0
-            sleep 1
-            i=$((i + 1))
-        done
+    if ! shizuku_installed; then
+        log "系统里没有安装 Shizuku"
         return 1
     fi
-
-    i=0
-    while [ $i -lt 30 ]; do
-        shizuku_installed && return 0
-        sleep 1
-        i=$((i + 1))
-    done
-    return 1
+    sync_shizuku_icon
+    return 0
 }
 
 # 已经在跑就什么都不做，没跑就拉起来
@@ -647,7 +593,7 @@ boot_shizuku() {
 
 # 重启 Shizuku 服务：让它在启动时重新读取运行时权限，授权立刻同步到 Shizuku 列表
 restart_shizuku() {
-    ensure_shizuku || { echo "Shizuku 未安装且内置包不可用"; return 1; }
+    ensure_shizuku || { echo "系统里没有安装 Shizuku，请先装官方版"; return 1; }
 
     pm enable --user 0 "$SHIZUKU_PKG" >/dev/null 2>&1
 
@@ -730,10 +676,10 @@ diag_report() {
     echo "SELinux：$(getenforce 2>/dev/null || echo 未知)"
     echo "uid：$(id -u 2>/dev/null)"
     echo "模块目录：$MODDIR"
-    if [ -f "$SHIZUKU_APK_FILE" ]; then
-        echo "内置 APK：存在，$(apk_bytes "$SHIZUKU_APK_FILE") 字节"
+    if shizuku_installed; then
+        echo "系统 Shizuku：已安装"
     else
-        echo "内置 APK：缺失（$SHIZUKU_APK_FILE）"
+        echo "系统 Shizuku：未安装"
     fi
 
     apk=$(shizuku_apk_path)
