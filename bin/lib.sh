@@ -514,6 +514,18 @@ install_companion_app() {
         esac
     fi
 
+    # 换过签名（比如重新打包）时覆盖安装会失败，先卸掉旧版再装
+    if tail -n 30 "$LOG_FILE" 2>/dev/null | grep -qE "UPDATE_INCOMPATIBLE|signatures do not match|INCONSISTENT_CERTIFICATES"; then
+        log "桌面版签名不一致，卸载旧版后重装"
+        pm uninstall --user 0 "$APP_PKG" >/dev/null 2>&1
+        sleep 1
+        out=$(pm install -r -g -t --user 0 "$apk" 2>&1)
+        echo "$out" >> "$LOG_FILE"
+        case "$out" in
+            *Success*|*success*) log "桌面版已重装"; return 0 ;;
+        esac
+    fi
+
     log "桌面版安装失败"
     return 1
 }
