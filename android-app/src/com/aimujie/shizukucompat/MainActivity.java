@@ -47,13 +47,37 @@ public class MainActivity extends Activity {
         web.loadUrl("file:///android_asset/webroot/index.html");
     }
 
+    /* 不同 root 方案 su 放的位置不一样，PATH 里也未必有，这里逐个试 */
+    private static final String[] SU_PATHS = {
+            "/system/bin/su",
+            "/system/xbin/su",
+            "/sbin/su",
+            "/su/bin/su",
+            "/debug_ramdisk/su",
+            "/data/adb/ksu/bin/su",
+            "/data/adb/magisk/su",
+            "su"
+    };
+
     private String[] runRoot(String cmd) {
+        String lastErr = "";
+        for (String su : SU_PATHS) {
+            String[] r = runRootWith(su, cmd);
+            if (!"-1".equals(r[0])) {
+                return r;
+            }
+            lastErr = r[2];
+        }
+        return new String[]{"-1", "", "没有找到可用的 su，确认 KernelSU 已给本应用授权、临时 root 还在运行。\n" + lastErr};
+    }
+
+    private String[] runRootWith(String su, String cmd) {
         String[] out = new String[3];
         out[0] = "-1";
         out[1] = "";
         out[2] = "";
         try {
-            ProcessBuilder pb = new ProcessBuilder("su", "-c", cmd);
+            ProcessBuilder pb = new ProcessBuilder(su, "-c", cmd);
             pb.redirectErrorStream(false);
             Process p = pb.start();
             final StringBuilder err = new StringBuilder();
