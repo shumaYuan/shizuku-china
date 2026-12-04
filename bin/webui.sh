@@ -154,15 +154,17 @@ case "$cmd" in
         diag_report
         ;;
 
-    # 下载 Shizuku：用 root 装模块内置的官方包，装完把桌面入口放出来
-    install-shizuku)
+    # 启用内置 Shizuku：只用模块里的文件拉起服务，不往桌面装东西
+    enable-embedded|install-shizuku)
         ensure_dirs
-        set_flag hide_icon 0
-        if install_shizuku_apk 1; then
-            show_shizuku_icon
-            echo "已安装 Shizuku，桌面上可以看到"
+        set_flag hide_icon 1
+        hide_shizuku_icon
+        echo "使用模块内置的 Shizuku 13.6.0 启动服务，桌面不会出现任何图标"
+        restart_shizuku
+        if shizuku_running; then
+            echo "Shizuku 已在运行"
         else
-            echo "安装失败，点「诊断 / 一键修复」看具体原因"
+            echo "没起来，点「诊断 / 一键修复」看具体原因"
         fi
         invalidate_state
         ;;
